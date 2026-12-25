@@ -10,6 +10,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local GameBalance        = require(ROOT .. 'configs.game_balance')
 local Rarity             = require(ROOT .. 'configs.rarity')
 local Weapons            = require(ROOT .. 'configs.weapons')
 local Fortifications     = require(ROOT .. 'configs.fortifications')
@@ -18,6 +19,8 @@ local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
 local TacticalDepth      = require(ROOT .. 'configs.tactical_depth')
 local State              = require(ROOT .. 'scripts.core.state')
 local HudBridge          = require(ROOT .. 'scripts.ui.hud_bridge')
+local Tuning             = require(ROOT .. 'scripts.core.tuning')
+local Channel            = require(ROOT .. 'scripts.core.channel')
 
 local Cargo = require(ROOT .. 'configs.expedition').cargo
 local InventorySystem = {}
@@ -140,14 +143,19 @@ end
 ---@param amount integer
 ---@return integer added
 function InventorySystem.add_ammo(pdata, ammo_type, amount)
-    local cfg = LootAndContracts.AMMO[ammo_type]
-    if not cfg then
+    if not LootAndContracts.AMMO[ammo_type] then
         return 0
     end
     local cur = pdata.ammo[ammo_type] or 0
-    local next_val = math.min(cfg.max_carry, cur + amount)
+    local next_val = math.max(cur, math.min(InventorySystem.ammo_cap(pdata, ammo_type), cur + amount))
     pdata.ammo[ammo_type] = next_val
     return next_val - cur
+end
+
+---携弹上限（扩容背心等加成已计入）
+---@return integer
+function InventorySystem.ammo_cap(pdata, ammo_type)
+    return math.floor(LootAndContracts.AMMO[ammo_type].max_carry * Tuning.final(pdata, 'ammo_cap'))
 end
 
 ---查找附近 6 米内最近存活队友
@@ -171,7 +179,7 @@ end
 ---@param pdata table
 ---@return boolean
 function InventorySystem.share_ammo_to_ally(pdata)
-    local best_ally = find_nearest_ally(pdata, 600)
+    local best_ally = find_nearest_ally(pdata, GameBalance.PLAYER.ammo_share_range)
     if not best_ally then
         HudBridge.notify(pdata.player, '附近 6 米内没有存活队友。')
         return false
@@ -234,7 +242,7 @@ function InventorySystem.give_item_to_ally(pdata, bag_index)
         HudBridge.notify(pdata.player, '高危特殊货物不支持中途转交。')
         return false
     end
-    local ally = find_nearest_ally(pdata, 600)
+    local ally = find_nearest_ally(pdata, GameBalance.PLAYER.ammo_share_range)
     if not ally then
         HudBridge.notify(pdata.player, '附近 6 米内没有存活队友可接收物资。')
         return false
@@ -256,30 +264,52 @@ end
 ---@param pdata table
 ---@return boolean
 function InventorySystem.use_medical(pdata)
-    if pdata.downed or not pdata.alive then
+    if not State.ready(pdata) or Channel.is_busy(pdata) then
         return false
     end
-    for idx, item in ipairs(pdata.bag) do
-        if item.owner_pid == pdata.player_id and item.kind == 'consumable' and (item.id == 'medkit' or item.id == 'bandage') then
-            local cfg = LootAndContracts.CONSUMABLES[item.id]
-            table.remove(pdata.bag, idx)
-            local now = y3.game.current_game_run_time()
-            pdata.busy_until  = now + cfg.use_time
-            pdata.busy_action = 'heal'
-            local heal_mult = (pdata.class_cfg and pdata.class_cfg.heal_mult) or 1.0
-            local final_heal = math.floor(cfg.heal * heal_mult)
-            HudBridge.notify(pdata.player, string.format('正在使用 %s（%.1f 秒）...', cfg.name, cfg.use_time))
-            y3.ltimer.wait(cfg.use_time, function()
-                if pdata.alive and not pdata.downed and pdata.hero and pdata.hero:is_alive() then
-                    pdata.hero:add_hp(final_heal)
-                    HudBridge.notify(pdata.player, string.format('治疗完成，恢复 %d 生命值。', final_heal))
-                end
-            end)
-            return true
+    local index = InventorySystem.find_consumable(pdata, 'medkit') or InventorySystem.find_consumable(pdata, 'bandage')
+    if not index then
+        HudBridge.notify(pdata.player, '背包里没有绷带或急救箱！')
+        return false
+    end
+    local item = pdata.bag[index]
+    local cfg = LootAndContracts.CONSUMABLES[item.id]
+    local seconds = cfg.use_time * Tuning.final(pdata, 'interact')
+    local amount = math.floor(cfg.heal * ((pdata.class_cfg and pdata.class_cfg.heal_mult) or 1.0))
+    HudBridge.notify(pdata.player, string.format('正在使用 %s（%.1f 秒）...', cfg.name, seconds))
+    Channel.start(pdata, 'heal', seconds, function(completed)
+        local pos = InventorySystem.index_of(pdata, item)
+        if not completed or not pos then
+            HudBridge.notify(pdata.player, '治疗被打断，药品未消耗。')
+            return
+        end
+        table.remove(pdata.bag, pos)
+        pdata.hero:add_hp(amount)
+        HudBridge.notify(pdata.player, string.format('治疗完成，恢复 %d 生命值。', amount))
+    end)
+    return true
+end
+
+---背包里第一件自己的指定消耗品
+---@return integer? index
+function InventorySystem.find_consumable(pdata, id)
+    for i, item in ipairs(pdata.bag) do
+        if item.owner_pid == pdata.player_id and item.kind == 'consumable' and item.id == id then
+            return i
         end
     end
-    HudBridge.notify(pdata.player, '背包里没有绷带或急救箱！')
-    return false
+    return nil
+end
+
+---物品当前所在格号（读条期间背包可能变动）
+---@return integer? index
+function InventorySystem.index_of(pdata, item)
+    for i, entry in ipairs(pdata.bag) do
+        if entry == item then
+            return i
+        end
+    end
+    return nil
 end
 
 ---查找工事，部署成功后再从背包扣除

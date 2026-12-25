@@ -7,6 +7,7 @@
        只需把真实数字 ID 和坐标填入本表，整套 Lua 代码即可直接运行。
     3. 数值为 0 表示“暂未绑定编辑器资源”，脚本会自动安全跳过特效/音效
        或使用占位兜底，不会引起报错崩溃。
+    4. 业务脚本一律经 scripts/core/assets.lua 取用，不直接读本表的资源字段。
 ]]
 
 ---@class EditorIDs
@@ -26,6 +27,8 @@ EditorIDs.units = {
     zombie_screamer    = 134218006, -- 尖叫者
     zombie_tyrant      = 134218007, -- 暴君 Boss
     zombie_loot_carrier= 134218008, -- 武装补给丧尸（背大包高速逃窜，打死爆紫/金装与配件）
+    zombie_tanker      = 0,         -- 背罐工程尸（未绑定时借用自爆胖子）
+    zombie_spitter     = 0,         -- 防化酸液尸（未绑定时借用尖叫者）
 
     -- 可部署工事（单位/建筑型）
     fort_wire          = 134219001, -- 铁丝网路障
@@ -52,6 +55,82 @@ EditorIDs.units = {
     armored_train      = 134219107, -- 【图2专属】重装甲撤离列车
     vault_door         = 134219108, -- 隐藏上锁密室门（需对应地图门禁钥匙卡刷卡开启）
     sos_radio          = 134219109, -- 突发无线电求救终端
+    comms_hub          = 0,         -- 通讯支点终端（呼叫空袭）
+}
+
+-- 1.1 单位降级链：某个单位没绑定时依次借用，最后落到 default。
+--     default 必须真实存在，否则刷不出单位。
+EditorIDs.unit_fallbacks = {
+    default             = 'survivor_hero',
+    zombie_tanker       = 'zombie_boomer',
+    zombie_spitter      = 'zombie_screamer',
+    zombie_screamer     = 'zombie_walker',
+    zombie_boomer       = 'zombie_walker',
+    zombie_hunter       = 'zombie_runner',
+    zombie_runner       = 'zombie_walker',
+    zombie_riot         = 'zombie_walker',
+    zombie_tyrant       = 'zombie_riot',
+    zombie_loot_carrier = 'zombie_riot',
+    comms_hub           = 'sos_radio',
+    sos_radio           = 'extract_beacon',
+    power_switch        = 'extract_beacon',
+    vault_door          = 'loot_crate',
+    airdrop_crate       = 'loot_crate',
+    ally_relic_bag      = 'loot_crate',
+}
+
+-- 借用单位时的体型，仅在没有专属模型时使用
+EditorIDs.fallback_scale = {
+    zombie_tanker  = 1.25,
+    zombie_spitter = 1.10,
+    zombie_screamer = 0.92,
+    zombie_boomer  = 1.35,
+    zombie_riot    = 1.12,
+    zombie_tyrant  = 1.80,
+}
+
+-- 1.2 可替换模型槽：填模型 ID 后会对对应单位执行 replace_model，不影响物编数值
+EditorIDs.models = {
+    -- 8 位角色
+    char_assault = 0, char_engineer = 0, char_marksman = 0, char_medic = 0,
+    char_scout = 0, char_demoman = 0, char_vanguard = 0, char_turret_master = 0,
+    -- 商城皮肤（拥有对应商品时优先于角色模型）
+    skin_gold_tracer = 0, skin_blackhawk_flare = 0,
+    -- 10 种感染者
+    zombie_walker = 0, zombie_runner = 0, zombie_riot = 0, zombie_boomer = 0, zombie_hunter = 0,
+    zombie_screamer = 0, zombie_tyrant = 0, zombie_loot_carrier = 0, zombie_tanker = 0, zombie_spitter = 0,
+}
+
+-- 1.3 场景物件（可破坏物物编）：城市墙体与街边物件
+EditorIDs.props = {
+    wall_solid       = 0, -- 承重墙（单格宽 140，长墙按 X 轴缩放）
+    wall_weak        = 0, -- 脆弱墙，C4 可炸开
+    door_sealed      = 0, -- 封堵门，C4 可炸开
+    prop_hydrant     = 0,
+    prop_fuel_drum   = 0,
+    prop_car         = 0,
+    prop_transformer = 0,
+    prop_gas_valve   = 0,
+    prop_cryo_tank   = 0,
+    prop_container   = 0,
+}
+
+-- 1.4 特效挂点：第三方模型没有对应挂点时把 socket 设为 nil，改用朝向偏移
+EditorIDs.sockets = {
+    default = { socket = nil, forward = 0,  height = 60 },
+    muzzle  = { socket = 'weapon', forward = 70, height = 95 },
+    body    = { socket = 'origin', forward = 0,  height = 0 },
+}
+
+-- 1.5 按地图覆盖任意资源，例如 [2] = { sfx = { threat_harbor = 123 } }
+EditorIDs.map_overrides = { [1] = {}, [2] = {}, [3] = {} }
+
+-- 1.6 地形碰撞参数
+EditorIDs.terrain = {
+    collision_step = 50,          -- Y3 默认地形格 50×50
+    -- y3.ground.get_collision 返回的「不可通行」类型码。官方文档没有列出取值，
+    -- 进编辑器后用 -collision 指令站在墙边读数，再填到这里；留空则只用城市自带碰撞。
+    solid_collision_types = {},
 }
 
 -- 2. 投射物物编 ID（用于曳光弹/弹道可视化，0 则退化为粒子表现）
@@ -106,6 +185,30 @@ EditorIDs.vfx = {
     vfx_focus_mark     = 0, -- 小队集火/弱点标定红标
     vfx_flare_blue     = 0, -- 【平台外观】幽蓝战术撤离信号烟
     vfx_taunt_shield   = 0, -- 防化重盾手护盾与嘲讽光波
+
+    -- v2 物理与化学
+    vfx_water_pool     = 0, -- 积水
+    vfx_hydrant_jet    = 0, -- 消防栓水柱
+    vfx_oil_pool       = 0, -- 油滩
+    vfx_fuel_blast     = 0, -- 燃油轰燃
+    vfx_steam          = 0, -- 灭火/蒸发水汽
+    vfx_ice_sheet      = 0, -- 冰面
+    vfx_cryo_burst     = 0, -- 液氮喷发
+    vfx_acid_pool      = 0, -- 强酸池
+    vfx_acid_splash    = 0, -- 酸液溅射
+    vfx_gas_cloud      = 0, -- 可燃气云
+    vfx_gas_blast      = 0, -- 云爆
+    vfx_arc            = 0, -- 电弧
+    vfx_electrified    = 0, -- 触电附着
+    vfx_burning        = 0, -- 着火附着
+    vfx_frozen         = 0, -- 冻结/脆化附着
+    vfx_armor_shatter  = 0, -- 重甲碎裂
+    vfx_wall_slam      = 0, -- 撞墙尘土
+    vfx_a10_impact     = 0, -- 机炮落点
+    vfx_phosphorus     = 0, -- 白磷燃烧
+    vfx_breach         = 0, -- C4 破墙
+    vfx_hazard_mark    = 0, -- 微光感知：隐患标记
+    vfx_alarm_flash    = 0, -- 警报车双闪
 }
 
 -- 4. 3D 音效 ID（编辑器 -> 音频资源库，核心差异化手感来源）
@@ -194,54 +297,39 @@ EditorIDs.sfx = {
     ui_purchase        = 0, -- 商城/营地/基地建造确认音
     armor_repair       = 0, -- 更换防弹陶瓷插板音
 
-    -- v1.4 新增：动态场景 BGM（循环轨道，0 时安全跳过）
-    bgm_day            = 0, -- 白天废土潜行氛围乐
-    bgm_dusk           = 0, -- 黄昏/港口压迫环境乐
-    bgm_night          = 0, -- 入夜暴走紧张弦乐
-    bgm_extraction     = 0, -- 撤离守尸潮高燃战歌
-    bgm_boss           = 0, -- 暴君 Boss 接战主题曲
+    -- v2 物理与战术音效
+    hydrant_burst      = 0, -- 消防栓爆裂喷水
+    water_loop         = 0, -- 水流
+    oil_spill          = 0, -- 燃油铺洒
+    oil_ignite         = 0, -- 油面轰燃
+    fuel_blast         = 0, -- 油桶爆炸
+    gas_leak           = 0, -- 燃气嘶鸣
+    gas_blast          = 0, -- 云爆
+    electric_arc       = 0, -- 电弧爆裂
+    electric_hum       = 0, -- 积水与钢墙过电嗡鸣
+    cryo_burst         = 0, -- 液氮泄放
+    ice_form           = 0, -- 结冰
+    armor_shatter      = 0, -- 重甲脆裂
+    wall_slam          = 0, -- 撞墙闷响
+    steam_hiss         = 0, -- 灭火蒸汽
+    car_alarm_loop     = 0, -- 警报车（循环，受控启停）
+    c4_plant           = 0,
+    c4_boom            = 0,
+    a10_dive           = 0, -- A-10 俯冲
+    a10_gun            = 0, -- 机炮齐射
+    phosphorus_drop    = 0,
+    acid_splash        = 0,
+    acid_sizzle        = 0,
+    spitter_spit       = 0,
+    zombie_growl       = 0, -- 受惊低吼（连锁惊群）
+
+    -- v2 动态威胁配乐：平时静音，只在来怪时淡入。每座城市一条
+    threat_coastal     = 0,
+    threat_harbor      = 0,
+    threat_winter      = 0,
 }
 
--- 5. 场景坐标配置（单位：Y3 厘米坐标，支持 3 张战区独立点位，上编辑器后对照地形微调）
-EditorIDs.points = {
-    -- 默认（图 01 · 郊区隔离带）坐标
-    squad_spawn      = { x = -4200, y = -4200, z = 0 },
-    extract_tunnel   = { x = -3600, y = -1200, z = 0 }, -- 1. 南郊隧道检查站（绿区窄口）
-    extract_hospital = { x =   400, y = -1800, z = 0 }, -- 2. 市立医院急诊广场（黄区双口）
-    extract_overpass = { x =  2200, y =  1000, z = 0 }, -- 3. 高速高架桥匝道（黄红交界直道）
-    extract_helipad  = { x =  3800, y =  3800, z = 0 }, -- 4. 军事基地停机坪（红区四面开阔）
-}
-
--- 3 张战区独立坐标表（避免图 2/图 3 共用图 1 出生点）
-EditorIDs.map_points = {
-    [1] = EditorIDs.points,
-    [2] = {
-        squad_spawn      = { x = -2200, y = -2200, z = 0 }, -- 图 2 落地集装箱黄区外缘
-        extract_tunnel   = { x = -2800, y = -1000, z = 0 },
-        extract_hospital = { x =  -200, y = -1400, z = 0 }, -- 2. 地铁东厅站台
-        extract_overpass = { x =  1800, y =   800, z = 0 }, -- 3. 炼油厂高架装卸桥
-        extract_helipad  = { x =  3400, y =  3000, z = 0 }, -- 4. 码头龙门吊装卸坪
-    },
-    [3] = {
-        squad_spawn      = { x =  1100, y =  1400, z = 0 }, -- 图 3 落地研究所隔离闸口（全图红区）
-        extract_tunnel   = { x =  1400, y =  1600, z = 0 },
-        extract_hospital = { x =  2000, y =  2000, z = 0 },
-        extract_overpass = { x =  2400, y =  1600, z = 0 }, -- 3. 研究所货运廊桥
-        extract_helipad  = { x =  3900, y =  3900, z = 0 }, -- 4. 屋顶停机坪总决战区
-    },
-}
-
----按当前战区获取指定逻辑点位坐标（找不到则回退图 1 默认坐标）
----@param key string
----@param map_id integer?
----@return table?
-function EditorIDs.get_point(key, map_id)
-    local mp = EditorIDs.map_points[map_id or 1]
-    if mp and mp[key] then
-        return mp[key]
-    end
-    return EditorIDs.points[key]
-end
+-- 5. 场景坐标不再手填：出生点、撤离点、事件点全部由城市种子生成（configs/city_blocks.lua）。
 
 -- 6. UI 控件路径映射（在 Y3 UI 编辑器里拼好界面后填写，未绑定时自动走文本提示）
 EditorIDs.ui = {
@@ -257,6 +345,8 @@ EditorIDs.ui = {
     txt_armor_info     = 'deadzone_hud.bottom_left.txt_armor',
     txt_bag_value      = 'deadzone_hud.bottom_left.txt_value',
     txt_title_badge    = 'deadzone_hud.bottom_left.txt_title',
+    txt_seed           = 'deadzone_hud.top_bar.txt_seed',
+    txt_hazard         = 'deadzone_hud.bottom_left.txt_hazard',
 }
 
 -- 7. 平台玩家 ID 与敌方 AI 玩家 ID

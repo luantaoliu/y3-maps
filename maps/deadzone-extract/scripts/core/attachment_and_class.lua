@@ -15,13 +15,12 @@ local LootAndContracts   = require(ROOT .. 'configs.loot_and_contracts')
 local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
 local TacticalDepth      = require(ROOT .. 'configs.tactical_depth')
 local MetaUnlocks        = require(ROOT .. 'configs.meta_unlocks')
-local Zombies            = require(ROOT .. 'configs.zombies')
 local State              = require(ROOT .. 'scripts.core.state')
 local HudBridge          = require(ROOT .. 'scripts.ui.hud_bridge')
 local InventorySystem    = require(ROOT .. 'scripts.core.inventory_system')
 local ThrowableSystem    = require(ROOT .. 'scripts.core.throwable_system')
-local NoiseSystem        = require(ROOT .. 'scripts.core.noise_system')
-local HeatSystem         = require(ROOT .. 'scripts.core.heat_system')
+local Combat             = require(ROOT .. 'scripts.core.combat')
+local WorldSim           = require(ROOT .. 'scripts.core.world_sim')
 
 local AttachmentAndClass = {}
 
@@ -102,7 +101,7 @@ function AttachmentAndClass.attach_to_active_gun(pdata, attach_id)
     if not wcfg then
         return false, nil
     end
-    if acfg.id == 'suppressor_tac' and wcfg.suppressed then
+    if acfg.suppressed and wcfg.suppressed then
         HudBridge.notify(pdata.player, wcfg.cn_name .. ' 已自带整体消音器，无需再装消音枪口！')
         return false, nil
     end
@@ -152,6 +151,120 @@ function AttachmentAndClass.attach_from_bag(pdata, bag_index)
     return true
 end
 
+-- ============================================================================
+-- 主动技能处理表：返回 false 表示没放出来，不进冷却
+-- ============================================================================
+
+---@type table<string, fun(pdata: table, sk: table, hpt: Point, now: number): boolean?>
+local SKILLS = {}
+
+---自身限时增益；开始和结束时各重算一次移速
+local function start_buff(pdata, sk, now)
+    pdata.skill_buff_id = sk.id
+    pdata.skill_buff_until = now + sk.duration
+    AttachmentAndClass.on_refresh_speed(pdata)
+    y3.ltimer.wait(sk.duration + 0.1, function()
+        AttachmentAndClass.on_refresh_speed(pdata)
+    end)
+end
+
+function SKILLS.adrenaline_rush(pdata, sk, _, now)
+    start_buff(pdata, sk, now)
+    HudBridge.broadcast(string.format('|cFFFACC15【%s】%s 激活肾上腺素突袭（%d 秒射速 +20%%、换弹 -30%%、移速 +35）！|r',
+        sk.name, HudBridge.display_name(pdata), sk.duration))
+end
+
+function SKILLS.field_repair_pulse(pdata, sk, hpt)
+    local count = AttachmentAndClass.on_repair_forts_in_radius(pdata, hpt, sk.radius, 0.35, 0.30)
+    HudBridge.spawn_vfx('vfx_heal_aura', hpt, { scale = 1.6, time = 1.2 })
+    HudBridge.broadcast(string.format('|cFF4ADE80【%s】%s 修复并补弹了 %d 座防线工事！|r',
+        sk.name, HudBridge.display_name(pdata), count))
+end
+
+function SKILLS.weakpoint_mark(pdata, sk, hpt, now)
+    local best, best_score
+    State.world:each_entity(hpt:get_x(), hpt:get_y(), 1900, function(e, d)
+        local z = e.zdata
+        if z and z.unit:is_alive() then
+            local score = (z.cfg.is_boss and 10000 or (z.cfg.is_special and 5000 or 1000)) - d
+            if not best_score or score > best_score then
+                best, best_score = z.unit, score
+            end
+        end
+    end)
+    if not best then
+        HudBridge.notify(pdata.player, '19 米内没有可标定的敌方目标。')
+        return false
+    end
+    State.weakpoint_target = { unit = best, expire_at = now + sk.duration, bonus = 0.25 }
+    HudBridge.spawn_vfx('vfx_focus_mark', best, { scale = 1.4, time = sk.duration })
+    HudBridge.broadcast(string.format('|cFFEF4444【%s】%s 标定了高危目标，%d 秒内全队对其伤害 +25%%！|r',
+        sk.name, HudBridge.display_name(pdata), sk.duration))
+end
+
+function SKILLS.nano_med_mist(pdata, sk, hpt)
+    local healed = 0
+    HudBridge.spawn_vfx('vfx_heal_aura', hpt, { scale = 1.8, time = 1.5 })
+    HudBridge.play_sfx_3d('med_station', hpt, true)
+    for _, ally in ipairs(State.get_active_players()) do
+        if not ally.downed and ally.hero:get_point():get_distance_with(hpt) <= sk.radius then
+            ally.hero:add_hp(sk.heal)
+            Combat.release_pin(ally)
+            healed = healed + 1
+        end
+    end
+    HudBridge.broadcast(string.format('|cFF4ADE80【%s】%s 为 %d 名队员回复 %d 生命并解除压制！|r',
+        sk.name, HudBridge.display_name(pdata), healed, sk.heal))
+end
+
+function SKILLS.cloak_smoke(pdata, sk, hpt, now)
+    ThrowableSystem.add_smoke(hpt, sk.radius, sk.duration)
+    HudBridge.spawn_vfx('vfx_smoke_cloud', hpt, { scale = 1.2, time = sk.duration })
+    start_buff(pdata, sk, now)
+    HudBridge.notify(pdata.player, string.format('|cFF38BDF8【%s】烟幕掩护 %d 秒，期间移速提升！|r', sk.name, sk.duration))
+end
+
+function SKILLS.cluster_salvo(pdata, sk, hpt)
+    local target = Combat.visible_zombies(hpt, 1000, pdata.player, 1)[1]
+    local point = target and target.unit:get_point() or hpt
+    local source = Combat.source_of(pdata)
+    for i = 1, sk.salvos do
+        y3.ltimer.wait(0.35 + (i - 1) * 0.45, function()
+            if State.ended then
+                return
+            end
+            WorldSim.burst(sk.burst, point, { source = source, scale = ThrowableSystem.get_explosive_mult(pdata) })
+            State.world:each_entity(point:get_x(), point:get_y(), sk.radius, function(e)
+                if e.zdata then
+                    Combat.stun_zombie(e.zdata, sk.stun_sec)
+                end
+            end)
+        end)
+    end
+    HudBridge.broadcast(string.format('|cFFFF9800【%s】%s 发射集束震撼破片！|r', sk.name, HudBridge.display_name(pdata)))
+end
+
+function SKILLS.riot_taunt(pdata, sk, hpt, now)
+    pdata.temp_shield = sk.shield
+    pdata.shield_until = now + sk.duration
+    HudBridge.spawn_vfx('vfx_taunt_shield', pdata.hero, { scale = 1.4, time = sk.duration })
+    local taunted = 0
+    State.world:each_entity(hpt:get_x(), hpt:get_y(), sk.radius, function(e)
+        if e.zdata and e.zdata.unit:is_alive() then
+            e.zdata.unit:attack_move(hpt, 400)
+            taunted = taunted + 1
+        end
+    end)
+    HudBridge.broadcast(string.format('|cFF38BDF8【%s】%s 举盾嘲讽了 %d 只丧尸并获得 %d 临时护盾！|r',
+        sk.name, HudBridge.display_name(pdata), taunted, sk.shield))
+end
+
+function SKILLS.turret_overdrive(pdata, sk, _, now)
+    start_buff(pdata, sk, now)
+    HudBridge.broadcast(string.format('|cFFFACC15【%s】%s 启动全炮台火控超频（%d 秒射速 +50%% 且免耗弹药）！|r',
+        sk.name, HudBridge.display_name(pdata), sk.duration))
+end
+
 ---施放当前角色专属主动战术技能（快捷键 C）
 ---@param pdata table
 ---@return boolean
@@ -174,142 +287,11 @@ function AttachmentAndClass.cast_active_skill(pdata)
         return false
     end
 
-    pdata.skill_ready_at = now + sk.cooldown
-    local hpt = pdata.hero:get_point()
-    HudBridge.play_sfx_3d('skill_cast', hpt, true, pdata.player_id)
-
-    if sk.id == 'adrenaline_rush' then
-        pdata.skill_buff_id = 'adrenaline_rush'
-        pdata.skill_buff_until = now + sk.duration
-        if AttachmentAndClass.on_refresh_speed then
-            AttachmentAndClass.on_refresh_speed(pdata)
-        end
-        HudBridge.broadcast(string.format('|cFFFACC15【%s】%s 激活肾上腺素突袭（%d秒射速+20%%、换弹-30%%、移速+35）！|r',
-            sk.name, HudBridge.display_name(pdata), sk.duration))
-        y3.ltimer.wait(sk.duration + 0.1, function()
-            if AttachmentAndClass.on_refresh_speed then
-                AttachmentAndClass.on_refresh_speed(pdata)
-            end
-        end)
-
-    elseif sk.id == 'field_repair_pulse' then
-        local cnt = 0
-        if AttachmentAndClass.on_repair_forts_in_radius then
-            cnt = AttachmentAndClass.on_repair_forts_in_radius(pdata, hpt, sk.radius, 0.35, 0.30)
-        end
-        HudBridge.spawn_vfx('vfx_heal_aura', hpt, { scale = 1.6, time = 1.2 })
-        HudBridge.broadcast(string.format('|cFF4ADE80【%s】%s 触发战地抢修脉冲，修复并补弹了 %d 座防线工事！|r',
-            sk.name, HudBridge.display_name(pdata), cnt))
-
-    elseif sk.id == 'weakpoint_mark' then
-        local best_u, best_score = nil, -1
-        for _, z in y3.util.sortPairs(State.zombies) do
-            if z.unit and z.unit:is_alive() then
-                local d = z.unit:get_point():get_distance_with(hpt)
-                if d <= 1900 then
-                    local score = (z.cfg.is_boss and 10000 or (z.cfg.is_special and 5000 or 1000)) - d
-                    if score > best_score then
-                        best_score = score
-                        best_u = z.unit
-                    end
-                end
-            end
-        end
-        if not best_u then
-            pdata.skill_ready_at = now -- 未找到目标退还冷却
-            HudBridge.notify(pdata.player, '19 米内没有可标定的敌方目标。')
-            return false
-        end
-        State.weakpoint_target = { unit = best_u, expire_at = now + sk.duration, bonus = 0.25 }
-        HudBridge.spawn_vfx('vfx_focus_mark', best_u, { scale = 1.4, time = sk.duration })
-        HudBridge.broadcast(string.format('|cFFEF4444【%s】%s 已激光标定高危目标！%d秒内全队对其伤害 +25%%！|r',
-            sk.name, HudBridge.display_name(pdata), sk.duration))
-
-    elseif sk.id == 'nano_med_mist' then
-        local healed = 0
-        HudBridge.spawn_vfx('vfx_heal_aura', hpt, { scale = 1.8, time = 1.5 })
-        HudBridge.play_sfx_3d('med_station', hpt, true)
-        for _, ally in ipairs(State.get_active_players()) do
-            if not ally.downed and ally.hero:get_point():get_distance_with(hpt) <= sk.radius then
-                ally.hero:add_hp(sk.heal)
-                ally.pinned_until = 0
-                healed = healed + 1
-            end
-        end
-        HudBridge.broadcast(string.format('|cFF4ADE80【%s】%s 释放急救喷雾，为 %d 名队员回复 %d 生命并解除压制！|r',
-            sk.name, HudBridge.display_name(pdata), healed, sk.heal))
-
-    elseif sk.id == 'cloak_smoke' then
-        State.active_smokes = State.active_smokes or {}
-        State.active_smokes[#State.active_smokes + 1] = {
-            point = hpt, radius = sk.radius, expire_at = now + sk.duration,
-        }
-        pdata.skill_buff_id = 'cloak_smoke'
-        pdata.skill_buff_until = now + sk.duration
-        HudBridge.spawn_vfx('vfx_smoke_cloud', hpt, { scale = 1.2, time = sk.duration })
-        if AttachmentAndClass.on_refresh_speed then
-            AttachmentAndClass.on_refresh_speed(pdata)
-        end
-        HudBridge.notify(pdata.player, string.format('|cFF38BDF8【%s】释放 %d 秒光学烟幕并获得突围加速！|r', sk.name, sk.duration))
-        y3.ltimer.wait(sk.duration + 0.1, function()
-            if AttachmentAndClass.on_refresh_speed then
-                AttachmentAndClass.on_refresh_speed(pdata)
-            end
-        end)
-
-    elseif sk.id == 'cluster_salvo' then
-        local target_pt = hpt
-        local enemies = y3.selector.create():in_range(hpt, 1000):is_enemy(pdata.player):sort_type('由近到远'):count(1):pick()
-        if enemies and enemies[1] and enemies[1]:is_alive() then
-            target_pt = enemies[1]:get_point()
-        end
-        local mult = ThrowableSystem.get_explosive_mult(pdata)
-        for wave = 0, 1 do
-            y3.ltimer.wait(0.35 + wave * 0.45, function()
-                if State.ended or not pdata.hero then return end
-                local cur_t = y3.game.current_game_run_time()
-                HudBridge.play_sfx_3d('grenade_frag', target_pt, true)
-                HudBridge.spawn_vfx('explosion_frag', target_pt, { scale = 1.2, time = 0.8 })
-                NoiseSystem.emit(target_pt, 1600, true)
-                HeatSystem.add_heat(target_pt, 1600, true, false)
-                local victims = y3.selector.create():in_range(target_pt, sk.radius):is_enemy(pdata.player):pick()
-                for _, enemy in ipairs(victims) do
-                    if enemy:is_alive() then
-                        local zdata = State.zombies[enemy:get_id()]
-                        local armor = (zdata and (zdata.armor or (zdata.cfg and zdata.cfg.armor))) or 0
-                        if zdata then
-                            zdata.last_hit_explosive = cur_t
-                            zdata.stunned_until = math.max(zdata.stunned_until or 0, cur_t + 2.0)
-                        end
-                        local dmg = Zombies.apply_armor(sk.damage * mult, armor, 0.55)
-                        pdata.hero:damage({ target = enemy, type = '真实', damage = dmg, text_type = '物理伤害', no_miss = true })
-                    end
-                end
-            end)
-        end
-        HudBridge.broadcast(string.format('|cFFFF9800【%s】%s 发射双连集束震撼破片！|r', sk.name, HudBridge.display_name(pdata)))
-
-    elseif sk.id == 'riot_taunt' then
-        pdata.temp_shield = sk.shield
-        pdata.shield_until = now + sk.duration
-        HudBridge.spawn_vfx('vfx_taunt_shield', pdata.hero, { scale = 1.4, time = sk.duration })
-        local taunted = 0
-        for _, z in y3.util.sortPairs(State.zombies) do
-            if z.unit and z.unit:is_alive() and z.unit:get_point():get_distance_with(hpt) <= sk.radius then
-                z.unit:attack_move(hpt, 400)
-                taunted = taunted + 1
-            end
-        end
-        HudBridge.broadcast(string.format('|cFF38BDF8【%s】%s 举盾嘲讽了 %d 只丧尸并获得 %d 临时防爆护盾！|r',
-            sk.name, HudBridge.display_name(pdata), taunted, sk.shield))
-
-    elseif sk.id == 'turret_overdrive' then
-        pdata.skill_buff_id = 'turret_overdrive'
-        pdata.skill_buff_until = now + sk.duration
-        HudBridge.broadcast(string.format('|cFFFACC15【%s】%s 启动全炮台火控超频（%d秒射速+50%%且免耗弹药）！|r',
-            sk.name, HudBridge.display_name(pdata), sk.duration))
+    if SKILLS[sk.id](pdata, sk, pdata.hero:get_point(), now) == false then
+        return false
     end
-
+    pdata.skill_ready_at = now + sk.cooldown
+    HudBridge.play_sfx_3d('skill_cast', pdata.hero:get_point(), true, pdata.player_id)
     return true
 end
 
@@ -383,7 +365,7 @@ function AttachmentAndClass.calc_effective_gun(pdata, slot, wcfg)
                 if a.noise_mult then eff.noise_radius = eff.noise_radius * a.noise_mult end
                 if a.special_mult then eff.special_mult = eff.special_mult * a.special_mult end
                 if a.ignore_darkness then eff.ignore_darkness = true end
-                if a.id == 'suppressor_tac' then eff.suppressed = true end
+                if a.suppressed then eff.suppressed = true end
             end
         end
     end
@@ -403,7 +385,7 @@ function AttachmentAndClass.calc_effective_gun(pdata, slot, wcfg)
             eff.damage = eff.damage * ccfg.suppressed_dmg_mult
         end
         -- 重装爆破手对 M32A1 榴弹等爆炸类重器同样生效 +35%
-        if wcfg.aoe_radius and wcfg.aoe_radius >= 250 and ccfg.explosive_mult then
+        if wcfg.on_hit and wcfg.on_hit.burst and ccfg.explosive_mult then
             eff.damage = eff.damage * ccfg.explosive_mult
         end
     end
@@ -422,21 +404,14 @@ function AttachmentAndClass.calc_effective_gun(pdata, slot, wcfg)
         eff.ignore_darkness = true
     end
     if pdata and pdata.has_thermal then
-        eff.special_mult = eff.special_mult * 1.12
+        eff.special_mult = eff.special_mult * (1 + TacticalDepth.get_gadget('thermal_goggles').special_dmg_bonus)
         eff.ignore_darkness = true
     end
 
-    -- 5. 军用探照灯阵地照明射程补偿（+10%）
+    -- 5. 强光照明范围内的射程补偿
     if pdata and pdata.hero and pdata.hero:is_alive() then
-        local hpt = pdata.hero:get_point()
-        for _, fdata in y3.util.sortPairs(State.fortifications) do
-            if fdata.unit and fdata.unit:is_alive() and fdata.cfg and fdata.cfg.id == 'floodlight' then
-                if fdata.unit:get_point():get_distance_with(hpt) <= (fdata.cfg.vision_rad or 1800) then
-                    eff.range = eff.range * 1.10
-                    break
-                end
-            end
-        end
+        local light = State.fort_covering(pdata.hero:get_point(), 'light_radius')
+        eff.range = eff.range * (light and light.gun_range or 1)
     end
 
     -- 6. 轻/重机枪（lmg）原地架枪稳态（站定 >= 1.5s 散布 -40%、穿甲 +8%）

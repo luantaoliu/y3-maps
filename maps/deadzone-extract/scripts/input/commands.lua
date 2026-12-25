@@ -1,0 +1,266 @@
+--[[
+    聊天指令表
+    ================================================================
+    phase  setup 仅队长、仅整备期   camp 仅整备期   raid 仅开局后   不写则随时可用
+    debug  只有 GameBalance.debug_commands 打开时可用
+    idle   读条或被压制时不响应
+]]
+
+local ROOT = (...):match('^(.*)scripts%.') or ''
+local Balance             = require(ROOT .. 'configs.game_balance')
+local Fortifications      = require(ROOT .. 'configs.fortifications')
+local MapsRoster          = require(ROOT .. 'configs.maps_roster')
+local ModesAndPerks       = require(ROOT .. 'configs.modes_and_perks')
+local State               = require(ROOT .. 'scripts.core.state')
+local Seeds               = require(ROOT .. 'scripts.core.seeds')
+local Channel             = require(ROOT .. 'scripts.core.channel')
+local HudBridge           = require(ROOT .. 'scripts.ui.hud_bridge')
+local Base                = require(ROOT .. 'scripts.meta.base')
+local PlatformStore       = require(ROOT .. 'scripts.meta.platform_store')
+local StashAndLoadout     = require(ROOT .. 'scripts.meta.stash_and_loadout')
+local LobbyMeta           = require(ROOT .. 'scripts.meta.lobby_meta')
+local CampShop            = require(ROOT .. 'scripts.meta.camp_shop')
+local InventorySystem     = require(ROOT .. 'scripts.core.inventory_system')
+local WeaponSystem        = require(ROOT .. 'scripts.core.weapon_system')
+local ArmorSystem         = require(ROOT .. 'scripts.core.armor_system')
+local ThrowableSystem     = require(ROOT .. 'scripts.core.throwable_system')
+local FortificationSystem = require(ROOT .. 'scripts.core.fortification_system')
+local AttachmentAndClass  = require(ROOT .. 'scripts.core.attachment_and_class')
+local ContractSystem      = require(ROOT .. 'scripts.core.contract_system')
+local ExtractionSystem    = require(ROOT .. 'scripts.core.extraction_system')
+local TimeDirector        = require(ROOT .. 'scripts.core.time_director')
+local PerkSystem          = require(ROOT .. 'scripts.core.perk_system')
+local AirdropAndCrates    = require(ROOT .. 'scripts.core.airdrop_and_crates')
+local EndlessMode         = require(ROOT .. 'scripts.core.endless_mode')
+local MapMechanics        = require(ROOT .. 'scripts.core.map_mechanics')
+local WorldEvents         = require(ROOT .. 'scripts.core.world_events')
+local Expedition          = require(ROOT .. 'scripts.core.expedition')
+
+local Commands = {}
+
+---@type table<string, table>
+local LIST = {}
+
+-- ============================================================================
+-- 开局设置（队长）
+-- ============================================================================
+
+LIST.map = { phase = 'setup', run = function(_, arg)
+    local id = math.tointeger(tonumber(arg))
+    local cfg = id and MapsRoster.LIST[id]
+    if not cfg then
+        return
+    end
+    for _, ally in ipairs(State.get_active_players()) do
+        if not Balance.debug_commands and not MapsRoster.is_unlocked(ally.profile, id) then
+            HudBridge.broadcast(ally.player:get_name() .. ' 尚未解锁该城市。')
+            return
+        end
+    end
+    State.current_map_id = id
+    HudBridge.broadcast(string.format('预选 %s · %s', cfg.name, cfg.difficulty.name))
+end }
+
+LIST.mode = { phase = 'setup', run = function(_, arg)
+    local mcfg = ModesAndPerks.MODES[arg]
+    if mcfg then
+        State.game_mode_id, State.game_mode_cfg = arg, mcfg
+        HudBridge.broadcast(string.format('|cFF38BDF8【模式】%s（%s）%s|r', mcfg.name, mcfg.duration_hint, mcfg.desc))
+    end
+end }
+
+LIST.endless_site = { phase = 'setup', run = function(_, arg)
+    State.endless_site_id = math.max(1, math.min(4, math.floor(tonumber(arg) or 1)))
+    HudBridge.broadcast('无尽模式预选阵地 #' .. State.endless_site_id)
+end }
+
+LIST.seed = { phase = 'setup', run = function(p, arg)
+    if Seeds.request(arg) then
+        HudBridge.broadcast('本局将重现城市 SEED: ' .. Seeds.requested .. '。物资默认重新随机，输入 -lock_loot 可一并锁定。')
+    else
+        HudBridge.notify(p.player, '种子是 6 位数字，例如 -seed 582914。')
+    end
+end }
+
+LIST.lock_loot = { phase = 'setup', run = function()
+    Seeds.locked = not Seeds.locked
+    HudBridge.broadcast(Seeds.locked and '物资已锁定：同一种子下箱子内容完全一致。' or '物资恢复随机。')
+end }
+
+-- ============================================================================
+-- 整备期
+-- ============================================================================
+
+LIST.pick_char       = { phase = 'camp', run = function(p, arg) LobbyMeta.unlock_character(p, arg) end }
+LIST.unlock_char     = LIST.pick_char
+LIST.bring           = { phase = 'camp', run = function(p, arg) StashAndLoadout.bring_item(p, tonumber(arg) or 1) end }
+LIST.bring_all_forts = { phase = 'camp', run = function(p) StashAndLoadout.bring_all_forts(p) end }
+LIST.buy             = { phase = 'camp', run = function(p, arg) CampShop.buy_item(p, arg) end }
+LIST.welfare         = { phase = 'camp', run = function(p) CampShop.claim_welfare_kit(p) end }
+LIST.craft           = { phase = 'camp', run = function(p, arg) Base.craft(p, arg) end }
+
+-- ============================================================================
+-- 营地与养成
+-- ============================================================================
+
+LIST.base       = { run = function(p) Base.show(p) end }
+LIST.build      = { run = function(p, arg) Base.build(p, arg) end }
+LIST.shop       = { run = function(p) CampShop.print_shop(p) end }
+LIST.mall       = { run = function(p) PlatformStore.print_mall(p) end }
+LIST.open_shop  = { run = function(p, arg) PlatformStore.request_buy(p, arg) end }
+LIST.bp         = { run = function(p) PlatformStore.print_battlepass(p) end }
+LIST.lobby      = { run = function(p) LobbyMeta.print_lobby(p) end }
+LIST.stash      = { run = function(p) StashAndLoadout.print_stash(p) end }
+LIST.sell       = { run = function(p, arg) StashAndLoadout.sell_item(p, tonumber(arg) or 1) end }
+LIST.buy_bag    = { run = function(p, arg) LobbyMeta.buy_backpack(p, arg) end }
+LIST.unlock_gun = { run = function(p, arg) LobbyMeta.unlock_gun_blueprint(p, arg) end }
+LIST.talent     = { run = function(p, arg) LobbyMeta.upgrade_talent(p, arg) end }
+LIST.upgrade    = { run = function(p, arg) CampShop.upgrade_hideout(p, arg) end }
+
+-- ============================================================================
+-- 局内
+-- ============================================================================
+
+LIST.bag          = { run = function(p) InventorySystem.print_summary(p) end }
+LIST.route        = { phase = 'raid', run = function(p) Expedition.route(p) end }
+LIST.equip        = { idle = true, run = function(p, arg) WeaponSystem.equip_bag(p, tonumber(arg) or 0) end }
+LIST.safe         = { idle = true, run = function(p, arg) InventorySystem.move_to_safe_box(p, tonumber(arg) or 0) end }
+LIST.repair_armor = { idle = true, run = function(p) ArmorSystem.use_armor_plate(p) end }
+LIST.skill        = { phase = 'raid', idle = true, run = function(p) AttachmentAndClass.cast_active_skill(p) end }
+LIST.give         = { phase = 'raid', idle = true, run = function(p, arg) InventorySystem.give_item_to_ally(p, tonumber(arg) or 0) end }
+LIST.deploy       = { phase = 'raid', idle = true, run = function(p, arg) FortificationSystem.deploy_from_bag(p, arg) end }
+LIST.ebuy         = { phase = 'raid', run = function(p, arg) EndlessMode.buy_supply(p, arg) end }
+LIST.pick         = { phase = 'raid', run = function(p, arg) PerkSystem.choose(p, tonumber(arg) or 1) end }
+LIST.extract_now  = { phase = 'raid', run = function() EndlessMode.extract_now() end }
+
+LIST.drop = { idle = true, run = function(p, arg)
+    local i = tonumber(arg)
+    local item = i and p.bag[i]
+    if item and item.owner_pid == p.player_id then
+        table.remove(p.bag, i)
+        WeaponSystem.refresh_speed(p)
+        HudBridge.notify(p.player, '已丢弃 ' .. InventorySystem.describe_item(item))
+    end
+end }
+
+LIST.attach = { idle = true, run = function(p, arg)
+    local index = tonumber(arg)
+    if index then
+        AttachmentAndClass.attach_from_bag(p, index)
+    elseif Balance.debug_commands then
+        AttachmentAndClass.attach_to_active_gun(p, arg)
+    end
+end }
+
+LIST.use = { idle = true, run = function(p, arg)
+    if not MapMechanics.use_bag_gadget(p, tonumber(arg)) then
+        ArmorSystem.use_armor_plate(p)
+    end
+end }
+
+LIST.contract = { phase = 'raid', run = function(_, arg)
+    ContractSystem.accept(arg ~= '' and arg or 'clear_precinct')
+end }
+
+LIST.help = { run = function(p)
+    HudBridge.notify(p.player, 'Q切枪 R换弹 F交互 G摆工事 V投掷 B换投掷物 C技能 K插板 U道具 H用药 T分弹/滤芯 X撤离 1/2/3强化')
+    HudBridge.notify(p.player, 'Z停火 Shift潜行 空格集火或瞄准物件 M路线 E机关 J机炮扫射 L白磷 Y加守 N撤离')
+    HudBridge.notify(p.player, '-bag -equip -attach -give -deploy -drop -safe -base -shop -mall -bp，队长 -map 1~3 -mode -seed 六位数字 -lock_loot')
+end }
+
+-- ============================================================================
+-- 调试
+-- ============================================================================
+
+local function debug_raid(run)
+    return { phase = 'raid', debug = true, run = run }
+end
+
+LIST.mock_pay = { debug = true, run = function(p, arg) PlatformStore.mock_purchase(p, arg) end }
+LIST.class    = debug_raid(function(p, arg) AttachmentAndClass.select_class(p, arg) end)
+LIST.gadget   = debug_raid(function(p, arg) MapMechanics.use_gadget(p, arg) end)
+LIST.switch   = debug_raid(function(p) MapMechanics.try_flip_power_switch(p, true) end)
+LIST.carrier  = debug_raid(function(p) WorldEvents.spawn_loot_carrier(p.hero:get_point()) end)
+LIST.keycard  = debug_raid(function(p) WorldEvents.grant_keycard(p) end)
+LIST.vault    = debug_raid(function(p) WorldEvents.try_interact_nearby(p, true) end)
+LIST.sos      = debug_raid(function(p) WorldEvents.trigger_sos_event(p.hero:get_point()) end)
+LIST.airdrop  = debug_raid(function(p) AirdropAndCrates.trigger_airdrop(p.hero:get_point()) end)
+LIST.gun      = debug_raid(function(p, arg)
+    if not WeaponSystem.equip(p, arg, nil, true) then
+        HudBridge.notify(p.player, '未知枪械 ID：' .. arg)
+    end
+end)
+LIST.armor    = debug_raid(function(p, arg)
+    if not ArmorSystem.equip(p, arg) then
+        HudBridge.notify(p.player, '未知护甲 ID')
+    end
+end)
+LIST.throw    = debug_raid(function(p, arg)
+    if arg ~= '' then
+        ThrowableSystem.add(p, arg, 1)
+    end
+    ThrowableSystem.throw(p, arg ~= '' and arg or nil)
+end)
+LIST.fort     = debug_raid(function(p, arg)
+    local fcfg = Fortifications.get(arg)
+    if fcfg then
+        InventorySystem.add_item(p, { kind = 'fort', id = fcfg.id, value = fcfg.value })
+        HudBridge.notify(p.player, '已发放工事到背包（按 G 部署）：' .. fcfg.name)
+    end
+end)
+LIST.extract  = debug_raid(function(p, arg) ExtractionSystem.call_extraction(p, tonumber(arg) or 1, true) end)
+LIST.night    = debug_raid(function() TimeDirector.enter_night_phase() end)
+LIST.power    = debug_raid(function()
+    State.power_unlocked = true
+    HudBridge.broadcast('|cFF4ADE80【主电源已启动】停机坪呼救权限已开启！|r')
+end)
+LIST.strike   = debug_raid(function()
+    State.air_strikes = State.air_strikes + 1
+    HudBridge.broadcast('空中支援次数：' .. State.air_strikes)
+end)
+-- 站在墙边输入，读出当前脚下的碰撞类型码，填进 editor_ids.lua 的 solid_collision_types
+LIST.collision = debug_raid(function(p)
+    HudBridge.notify(p.player, '碰撞类型码：' .. tostring(y3.ground.get_collision(p.hero:get_point())))
+end)
+
+-- ============================================================================
+
+local PHASE_CHECK = {
+    setup = function(p) return not State.started and p.player_id == State.leader, '仅队长可在整备期设置。' end,
+    camp  = function() return not State.started, '请在开局整备期备战。' end,
+    raid  = function() return State.started, nil end,
+}
+
+---@param pdata table
+---@param msg string
+function Commands.handle(pdata, msg)
+    local name, arg = msg:match('^%-(%S+)%s*(%S*)')
+    local cmd = name and LIST[name]
+    if not cmd or not State.ready(pdata) or (cmd.debug and not Balance.debug_commands) then
+        return
+    end
+    if cmd.phase then
+        local ok, reason = PHASE_CHECK[cmd.phase](pdata)
+        if not ok then
+            if reason then
+                HudBridge.notify(pdata.player, reason)
+            end
+            return
+        end
+    end
+    if cmd.idle and Channel.is_busy(pdata) then
+        return
+    end
+    cmd.run(pdata, arg)
+end
+
+function Commands.register()
+    y3.game:event('玩家-发送消息', function(_, data)
+        local pdata = data.player and State.get_player(data.player:get_id())
+        if pdata and data.str1 then
+            Commands.handle(pdata, data.str1)
+        end
+    end)
+end
+
+return Commands

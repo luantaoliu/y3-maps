@@ -20,6 +20,7 @@ y3-maps/
 ├── shared/                       # 【共享区】多张地图复用的公共资产、工具与参考文档
 │   ├── assets/                   # 通用 2D 图标、UI 贴图
 │   ├── scripts/                  # 多图复用的 Lua 工具函数
+│   │   └── world/                # 世界底层：确定性随机、空间网格、理化反应、城市生成器
 │   └── docs/
 │       ├── balance-formulas.md   # 通用数值公式速查（标准单位、ROI、波次曲线、护甲）
 │       └── example-mvp-design.md # 最小可玩原型（MVP）策划参考样例

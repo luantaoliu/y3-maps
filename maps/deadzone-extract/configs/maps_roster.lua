@@ -1,112 +1,176 @@
 --[[
-    多地图战区体系与渐进解锁/差异化删减配置（Maps Roster）
+    三座城市的固定定级、世界敏感度与内容增删（Maps Roster）
     ================================================================
-    设计核心：
-    - 每张地图有明确的【解锁条件】、【新解锁的枪械/工事/投掷物/护甲】、
-      以及【主动删减或改造的规则】，让玩家从图 1 -> 图 2 -> 图 3 有极强新鲜感！
+    - 一图一定级：难度由城市本身决定，玩家不再选择 N1~N5。
+    - 世界敏感度 sensitivity 决定这座城市「怎么反应」，难度主要靠它拉开，
+      而不是单纯堆血量。
+    - 每张图只引入 2~3 组新机制，同时删掉旧的低阶内容，字段见 banned_* 与 monster_pool。
+    - 城市长相由种子决定（configs/city_blocks.lua），这里只写规则。
+
+    sensitivity 字段：
+      hearing       听觉半径倍率              scream_radius  受惊嘶吼唤醒同伴的半径（0 关闭）
+      heat_gain     街区警戒上涨倍率          blood_radius   残血/倒地者血腥味传播半径（0 关闭）
+      light_radius  夜间强光引怪半径（0 关闭） env_self       环境与己方爆炸对小队的伤害系数
+      env_fort      环境对己方工事的伤害系数   loose_ammo     散装弹药产出系数
+      coordination  特感协同程度 0~1          alert_delay    警报响应延迟（秒，越小越快）
 ]]
 
 local MapsRoster = {}
 
 MapsRoster.LIST = {
     -- ========================================================================
-    -- 地图 01：郊区隔离带（初始解锁｜教学成长与经典搜打撤）
+    -- 地图 01：滨海都会（初始解锁｜标准挑战）
+    -- 环境焦点：燃油遇火链爆 / 消防栓积水导电与灭火 / 警报轿车引怪
     -- ========================================================================
     [1] = {
         id                  = 1,
-        code                = 'suburb_quarantine',
-        name                = '图01 · 郊区隔离带',
-        subtitle            = '标准绿/黄/红三层推进，适合熟悉枪械、工事布防与撤离节奏',
+        code                = 'coastal_metropolis',
+        name                = '图01 · 滨海都会',
+        subtitle            = '白天的滨海大城，适合摸清枪械、布防与环境连锁',
         duration_hint       = '15~28 分钟',
         unlock_rule         = { prev_map_id = nil, min_extracts = 0, min_cash = 0 },
 
-        -- 本图允许出现的最高品质与专属池（不含巴雷特/重加特林/5级防爆甲，留作后续大惊喜）
+        difficulty = {
+            code = 'C1', name = '标准挑战',
+            zombie_hp_mult = 1.00, zombie_dmg_mult = 1.00, horde_mult = 1.06,
+            loot_mult = 1.00, red_mult = 1.00, exp_mult = 1.25,
+            mutator_count = 0, mutator_pool = {},
+            prep_bonus_sec = 0, special_cd_mult = 1.00, heat_decay_mult = 1.00,
+            first_clear_cash = 6000,
+        },
+        sensitivity = {
+            hearing = 1.00, scream_radius = 0, heat_gain = 1.00, blood_radius = 0, light_radius = 0,
+            env_self = 0.30, env_fort = 0.50, loose_ammo = 1.00, coordination = 0, alert_delay = 4.0,
+        },
+        monster_pool = { 'walker', 'runner', 'riot', 'boomer', 'hunter', 'tyrant', 'loot_carrier' },
+        substitutes  = { screamer = 'runner', tanker = 'boomer', spitter = 'riot' },
+        wave_extra   = {},
+
+        -- 片区 → 风险层（决定刷怪上限与掉落表）
+        risk         = { residential = 'green', downtown = 'green', civic = 'yellow', industrial = 'yellow', lab = 'red' },
+        zones_enabled = { 'green', 'yellow', 'red' },
+        props        = { count = 48, pool = { { 'fuel_drum', 32 }, { 'hydrant', 24 }, { 'alarm_car', 20 }, { 'wrecked_car', 16 }, { 'transformer', 12 } } },
+        music_profile = 'coastal',
+
         allowed_rarities    = { common = true, uncommon = true, rare = true, epic = true, legendary = false },
-        -- 红区极低保底可出 SCAR-H 体验金枪，其余金枪留到图 2/图 3
         bonus_weapons       = { 'scar_h' },
         banned_weapons      = { 'as_val', 'm240b', 'barrett_m82' },
         banned_forts        = { 'turret_gatling' },
         banned_armors       = { 'crye_cpc_iv', 'eod_juggernaut_v' },
-        banned_throwables   = { 'molotov' }, -- 燃烧瓶留到图 2 港口解锁
+        banned_throwables   = { 'cryo_grenade' },
 
-        -- 本图可用撤离点（全部 1~4 号，含新手友好的 1 号绿区隧道窄口）
         extraction_ids      = { 1, 2, 3, 4 },
-        zones_enabled       = { 'green', 'yellow', 'red' },
         default_contracts   = { 'silent_sweep', 'clear_precinct', 'hospital_samples' },
 
-        -- 特殊环境/规则开关
         rules = {
-            start_in_darkness   = false, -- 正常白天起步
-            require_power_key   = false, -- 无需先通电即可呼救
-            disable_early_solo  = false, -- 允许单人/提前稳健撤离
+            start_in_darkness   = false,
+            require_power_key   = false,
+            disable_early_solo  = false,
             extract_vehicle     = 'helicopter',
-            power_switches_req  = 0,     -- 无需合闸供电
-            toxic_fog_enabled   = false, -- 无毒雾
-            zombie_hp_mult      = 1.00,
+            power_switches_req  = 0,
+            toxic_fog_enabled   = false,
             loot_value_mult     = 1.00,
-            red_loot_mult       = 1.00,
             deadline_sec        = 28 * 60,
             night_start_sec     = 18 * 60,
         },
         exclusive_gadgets = { 'decoy_grenade' },
-        unlocks_summary = '图1特色：经典昼夜街区 + 便携发声诱饵弹 + 4大地形自选撤离点（白~紫枪、1~3级甲）',
-        removed_summary = '未开放：图2/3专属重器（M32榴弹/M134火神/喷火器/巴雷特）、加特林与喷火炮台、供电与毒雾机制',
+        unlocks_summary = '燃油链爆、消防栓导电与灭火、警报轿车；4 个撤离点；白~紫枪',
+        removed_summary = '尖叫者、酸液尸、可燃气与低温脆化都留到后面的城市',
     },
 
     -- ========================================================================
-    -- 地图 02：重工业港口与地下地铁（图 1 撤离 2 次解锁｜暗黑巷战与重火解锁）
+    -- 地图 02：暗夜港湾（图 1 撤离 2 次解锁｜高压老兵）
+    -- 环境焦点：定向气浪撞墙 / 潮湿码头 × 发电机与钢墙整排带电
     -- ========================================================================
     [2] = {
         id                  = 2,
-        code                = 'harbor_metro',
-        name                = '图02 · 重工业港口与地下地铁',
-        subtitle            = '删去安全绿区与简单撤离点，落地即黄昏高压巷战！解锁重火与燃烧瓶',
+        code                = 'night_harbor',
+        name                = '图02 · 暗夜港湾',
+        subtitle            = '全程暗夜的港口城市，声音、灯光和血腥味都会招来麻烦',
         duration_hint       = '25~40 分钟',
         unlock_rule         = { prev_map_id = 1, min_extracts = 2, min_cash = 0 },
 
-        -- 新解锁：SCAR-H / AS VAL / M240B 金枪、4级特战甲、重型加特林炮台、莫洛托夫燃烧瓶！
+        difficulty = {
+            code = 'C2', name = '高压老兵',
+            zombie_hp_mult = 1.15, zombie_dmg_mult = 1.15, horde_mult = 1.20,  -- 港口靠尸群规模施压
+            loot_mult = 1.25, red_mult = 1.40, exp_mult = 1.80,
+            mutator_count = 1, mutator_pool = { 'heavy_patrol', 'arms_smuggling', 'shadow_hunters', 'tyrant_vanguard' },
+            prep_bonus_sec = 0, special_cd_mult = 0.90, heat_decay_mult = 0.88,
+            first_clear_cash = 16000,
+        },
+        sensitivity = {
+            hearing = 1.22, scream_radius = 0, heat_gain = 1.25, blood_radius = 700, light_radius = 1700,
+            env_self = 0.65, env_fort = 0.75, loose_ammo = 1.00, coordination = 0.6, alert_delay = 2.5,
+        },
+        monster_pool = { 'walker', 'runner', 'riot', 'boomer', 'hunter', 'tyrant', 'loot_carrier', 'screamer', 'tanker' },
+        substitutes  = { spitter = 'tanker' },
+        wave_extra   = { tanker = { 0, 1, 2 } },
+
+        risk         = { residential = 'yellow', downtown = 'yellow', civic = 'yellow', industrial = 'red', lab = 'red' },
+        zones_enabled = { 'yellow', 'red' },
+        props        = { count = 50, pool = { { 'container', 32 }, { 'fuel_drum', 24 }, { 'transformer', 24 }, { 'alarm_car', 14 }, { 'wrecked_car', 8 } } },
+        standing_water = { district = 'industrial', count = 14, radius = 330 },
+        music_profile = 'harbor',
+
         allowed_rarities    = { common = false, uncommon = true, rare = true, epic = true, legendary = true },
         bonus_weapons       = {},
-        banned_weapons      = { 'glock19', 'mp5k', 'remington870', 'barrett_m82' }, -- 删去白装废枪，巴雷特留图 3
-        banned_forts        = { 'wire_barricade' }, -- 删去低阶铁丝网，出货更偏高阶工事
+        banned_weapons      = { 'glock19', 'mp5k', 'remington870', 'barrett_m82' },
+        banned_forts        = { 'wire_barricade' },
         banned_armors       = { 'police_vest', 'eod_juggernaut_v' },
-        banned_throwables   = {}, -- 全 4 种投掷物解禁（新解锁莫洛托夫燃烧瓶！）
+        banned_throwables   = { 'cryo_grenade' },
 
-        -- 删掉 1 号绿区简单撤离点，仅开放 2/3/4 号中高危撤离点
         extraction_ids      = { 2, 3, 4 },
-        zones_enabled       = { 'yellow', 'red' }, -- 无安全绿区！落地直接黄区
         default_contracts   = { 'clear_precinct', 'demolition_order', 'fort_defense' },
 
         rules = {
-            start_in_darkness   = true,  -- 开局直接黄昏偏暗（放大探照灯与热成像仪价值！）
+            start_in_darkness   = true,
             require_power_key   = false,
             disable_early_solo  = false,
-            extract_vehicle     = 'armored_train', -- 【图2专属撤离玩法】地下重装甲列车进站！
-            power_switches_req  = 2,               -- 【图2专属机制】必须拉通 2 个配电箱给地铁轨道供电！
+            extract_vehicle     = 'armored_train',
+            power_switches_req  = 2,
             toxic_fog_enabled   = false,
-            zombie_hp_mult      = 1.28,
-            loot_value_mult     = 1.30,  -- 全图物资价值 +30%
-            red_loot_mult       = 1.40,  -- 大红爆率提升 40%
+            loot_value_mult     = 1.30,
             deadline_sec        = 40 * 60,
-            night_start_sec     = 22 * 60,
+            night_start_sec     = 24 * 60, -- 全程是黑夜，这里是尸群开始狂暴的时刻
         },
-        exclusive_gadgets = { 'thermal_goggles' },
-        unlocks_summary = '图2专属玩法与装备：拉通2座配电箱呼叫【装甲撤离列车】！新解锁 PP-19野牛/SPAS-12/M32榴弹枪、汽油桶陷阱、发电机、热成像护目镜、加特林炮台与燃烧瓶',
-        removed_summary = '删减项：移除绿区、移除1号简单隧道与常规直升机、移除白装武器与低级铁丝网',
+        exclusive_gadgets = { 'thermal_goggles', 'laser_beacon' },
+        unlocks_summary = '尖叫者与背罐工程尸登场；集装箱撞墙、码头积水带电；装甲列车撤离',
+        removed_summary = '白色民用枪、铁丝网、街头消防栓、诱饵弹、1 号简单撤离点',
     },
 
     -- ========================================================================
-    -- 地图 03：零号军事研究所（图 2 撤离 3 次或资产 $80,000 解锁｜终局炼狱）
+    -- 地图 03：凛冬零号（图 2 撤离 3 次或资产 $80,000 解锁｜终局噩梦）
+    -- 环境焦点：液氮脆化 × 重击碎甲 / 可燃气云爆 / 高压水冲酸保墙
     -- ========================================================================
     [3] = {
         id                  = 3,
-        code                = 'sector0_lab',
-        name                = '图03 · 零号军事研究所',
-        subtitle            = '全图高危红区，必须先夺取门禁/通电才能呼叫唯一停机坪！终局全装备解禁',
+        code                = 'winter_zero',
+        name                = '图03 · 凛冬零号',
+        subtitle            = '极寒科研城，一声枪响就可能惊动整条街',
         duration_hint       = '30~40 分钟',
         unlock_rule         = { prev_map_id = 2, min_extracts = 3, min_cash = 80000 },
 
-        -- 全顶级装备解禁（巴雷特 M82A1 + 5级 EOD 防爆重甲 + 全高阶炮台）
+        difficulty = {
+            code = 'C3', name = '终局噩梦',
+            zombie_hp_mult = 1.15, zombie_dmg_mult = 1.15, horde_mult = 0.58,  -- 数量少，但听得更远、会互相唤醒、特感更密
+            loot_mult = 1.55, red_mult = 2.00, exp_mult = 2.60,
+            mutator_count = 1, mutator_pool = { 'blood_moon', 'heavy_patrol', 'toxic_boomers', 'tyrant_vanguard' },
+            prep_bonus_sec = -5, special_cd_mult = 0.78, heat_decay_mult = 0.75,
+            clear_title = '【凛冬征服者】', first_clear_cash = 40000,
+        },
+        sensitivity = {
+            hearing = 1.42, scream_radius = 850, heat_gain = 1.45, blood_radius = 1300, light_radius = 2100,
+            env_self = 1.00, env_fort = 1.00, loose_ammo = 0.80, coordination = 1.0, alert_delay = 1.0,
+        },
+        monster_pool = { 'walker', 'runner', 'riot', 'boomer', 'hunter', 'tyrant', 'loot_carrier', 'screamer', 'tanker', 'spitter' },
+        substitutes  = {},
+        wave_extra   = { spitter = { 1, 2, 3 }, tanker = { 0, 1, 1 } },
+
+        risk         = { residential = 'yellow', downtown = 'red', civic = 'red', industrial = 'red', lab = 'red' },
+        zones_enabled = { 'yellow', 'red' },
+        props        = { count = 52, pool = { { 'cryo_tank', 30 }, { 'gas_valve', 28 }, { 'hydrant', 22 }, { 'container', 12 }, { 'alarm_car', 10 } } },
+        music_profile = 'winter',
+
         allowed_rarities    = { common = false, uncommon = false, rare = true, epic = true, legendary = true },
         bonus_weapons       = {},
         banned_weapons      = { 'glock19', 'mp5k', 'remington870', 'usps_tactical', 'ump45', 'mossberg590', 'akm' },
@@ -114,31 +178,26 @@ MapsRoster.LIST = {
         banned_armors       = { 'police_vest', 'kevlar_ii' },
         banned_throwables   = {},
 
-        -- 删掉 1/2 号撤离点，保留 3 号高架桥与 4 号停机坪，且必须先通电解锁撤离权！
-        extraction_ids      = { 3, 4 },
-        zones_enabled       = { 'red' },
+        extraction_ids      = { 4 },
         default_contracts   = { 'demolition_order', 'hunt_tyrant' },
 
         rules = {
             start_in_darkness   = true,
-            require_power_key   = true,  -- 特色机制：需斩首暴君/主控台通电才能呼救！
-            disable_early_solo  = true,  -- 删掉单人偷跑：全队同生死一起守停机坪登机
+            require_power_key   = true,
+            disable_early_solo  = true,
             extract_vehicle     = 'helicopter',
             power_switches_req  = 0,
-            toxic_fog_enabled   = true,  -- 【图3专属机制】研究所生化毒雾！需管理防毒面具滤芯倒计时
-            starter_filter_sec  = 240,   -- 开局自带 240 秒（4 分钟）毒区呼吸滤芯，需搜箱续命
-            toxic_dps           = 8,     -- 滤芯耗尽后每秒掉 8 血，逼迫团队互换滤芯或果断撤离！
-            toxic_core_center   = { x = 3200, y = 3300 }, -- 核心冷库高毒区：滤芯消耗 1.5x
-            toxic_core_radius   = 1500,
-            zombie_hp_mult      = 1.60,
+            toxic_fog_enabled   = true,
+            fog_district        = 'lab', -- 只在核心研究所片区内消耗滤芯
+            starter_filter_sec  = 240,
+            toxic_dps           = 8,
             loot_value_mult     = 1.65,
-            red_loot_mult       = 1.85,  -- 大红爆率接近翻倍！
             deadline_sec        = 40 * 60,
             night_start_sec     = 18 * 60,
         },
-        exclusive_gadgets = { 'gas_filter', 'bio_stim' },
-        unlocks_summary = '图3终局玩法与装备：【生化毒雾+防毒滤芯生存】+【双暴君屋顶总决战】！独享 FN P90 / M134手提火神 / M2军用喷火器 / 巴雷特、喷火炮台、5级防爆甲与生化强心剂',
-        removed_summary = '删减项：移除白/绿装与低危撤离点、禁止未通电呼救与单人早撤',
+        exclusive_gadgets = { 'gas_filter', 'gas_filter', 'bio_stim', 'laser_beacon' },
+        unlocks_summary = '防化酸液尸登场；液氮碎甲、可燃气云爆、水冲强酸；双暴君总攻',
+        removed_summary = '白绿枪、1~2 级甲、铁丝网、中低危撤离点、单人提前撤离',
     },
 }
 
@@ -178,6 +237,25 @@ function MapsRoster.is_unlocked(profile, map_id)
         map_wins,
         (rule.min_cash and rule.min_cash > 0) and string.format('，或营地资产达 $%d', rule.min_cash) or ''
     )
+end
+
+---把刷怪表里本图没有的怪换成替代者，保证每张图的怪物池干净
+---@param map_cfg table
+---@param zombie_type string
+---@return string? 本图不该出现且没有替代者时返回 nil
+function MapsRoster.resolve_monster(map_cfg, zombie_type)
+    for _ = 1, 4 do
+        for _, id in ipairs(map_cfg.monster_pool) do
+            if id == zombie_type then
+                return zombie_type
+            end
+        end
+        zombie_type = map_cfg.substitutes[zombie_type]
+        if not zombie_type then
+            return nil
+        end
+    end
+    return nil
 end
 
 ---判断某武器/工事/护甲/投掷物在当前地图是否允许产出

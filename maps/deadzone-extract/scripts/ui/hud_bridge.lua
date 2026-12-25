@@ -1,20 +1,19 @@
 --[[
-    HUD 展示、全局播报与 3D 音效/特效安全封装（v1.4 全量字段版）
+    HUD 文本、播报与音画转发
     ================================================================
-    特点：
-    1. 在尚未搭建 Y3 UI 面板时，自动退化为玩家消息播报，保证首日联调可见。
-    2. 音频与粒子特效全部通过 editor_ids.lua 查表，ID 为 0 时安全跳过，绝不报错。
-    3. 补全护甲、街区警戒度、当前投掷物、角色主动技 [C] 冷却、战区机制与背包估值刷新。
+    - 界面节点没搭好时静默跳过，关键信息仍走玩家消息播报。
+    - 音效与特效转交 fx_manager，未绑定资源时自动跳过。
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
-local EditorIDs          = require(ROOT .. 'configs.editor_ids')
+local EditorIDs          = require(ROOT .. 'configs.resolved_ids')
 local Rarity             = require(ROOT .. 'configs.rarity')
 local Weapons            = require(ROOT .. 'configs.weapons')
 local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
 local MetaUnlocks        = require(ROOT .. 'configs.meta_unlocks')
 local State              = require(ROOT .. 'scripts.core.state')
 local FxManager          = require(ROOT .. 'scripts.core.fx_manager')
+local Seeds              = require(ROOT .. 'scripts.core.seeds')
 
 local HudBridge = {}
 
@@ -67,12 +66,6 @@ end
 ---@param source_key string|integer?
 function HudBridge.play_sfx_3d(sfx_name, point, force, source_key)
     FxManager.play_3d(sfx_name, point, force, source_key)
-end
-
----切换场景动态 BGM
----@param bgm_key string
-function HudBridge.set_bgm(bgm_key)
-    FxManager.set_bgm(bgm_key)
 end
 
 ---安全创建粒子特效（委托给 FxManager 带尸潮并发预算控制）
@@ -155,10 +148,10 @@ function HudBridge.refresh_player_hud(pdata)
         local wcfg = Weapons.get(slot_data.weapon_id)
         if wcfg then
             local gun_str = (pdata.hold_fire and '[停火]' or '') .. (pdata.sneaking and '[潜行]' or '') .. Rarity.format(wcfg.rarity, wcfg.cn_name)
-            local reserve = pdata.ammo[wcfg.ammo_type] or 0
+            local reserve = slot_data.unlimited and '不限' or tostring(pdata.ammo[wcfg.ammo_type] or 0)
             local ammo_str = pdata.reloading
                 and '换弹中...'
-                or string.format('%d / %d  (备弹 %d)', slot_data.mag, wcfg.mag_size, reserve)
+                or string.format('%d / %d  (备弹 %s)', slot_data.mag, wcfg.mag_size, reserve)
             try_set_ui_text(player, EditorIDs.ui.txt_weapon_info, gun_str)
             try_set_ui_text(player, EditorIDs.ui.txt_ammo_info, ammo_str)
         end
@@ -182,13 +175,15 @@ function HudBridge.refresh_player_hud(pdata)
     local heat = math.floor(State.street_heat or 0)
     try_set_ui_text(player, EditorIDs.ui.txt_heat_info, string.format('警戒度 %d%%', heat))
     local mech_str = ''
-    if State.current_map_id == 2 and (State.power_switches_req or 0) > 0 then
-        mech_str = string.format('地铁供电 %d/%d', State.power_switches_on or 0, State.power_switches_req)
-    elseif State.current_map_id == 3 then
-        local filt = math.floor(pdata.filter_left_sec or 0)
-        mech_str = (now < (pdata.toxic_immune_end or 0))
+    if State.power_switches_req > 0 then
+        mech_str = string.format('轨道供电 %d/%d', State.power_switches_on, State.power_switches_req)
+    elseif State.current_map_cfg.rules.toxic_fog_enabled then
+        mech_str = now < pdata.toxic_immune_end
             and string.format('抗毒免疫 %ds', math.ceil(pdata.toxic_immune_end - now))
-            or string.format('防毒滤芯 %ds', filt)
+            or string.format('防毒滤芯 %ds', math.floor(pdata.filter_left_sec))
+    end
+    if State.air_strikes > 0 then
+        mech_str = mech_str .. string.format(' 空援×%d', State.air_strikes)
     end
     try_set_ui_text(player, EditorIDs.ui.txt_map_mechanic, mech_str)
 
@@ -226,6 +221,10 @@ function HudBridge.refresh_player_hud(pdata)
             or string.format('[C]%s (就绪)', sk.name))
     end
     try_set_ui_text(player, EditorIDs.ui.txt_title_badge, HudBridge.display_name(pdata))
+
+    -- 7. 城市种子与身边隐患
+    try_set_ui_text(player, EditorIDs.ui.txt_seed, Seeds.label())
+    try_set_ui_text(player, EditorIDs.ui.txt_hazard, pdata.hazard_text or '')
 end
 
 return HudBridge

@@ -40,17 +40,16 @@ function LobbyMeta.apply_meta_bonuses_to_hero(pdata)
     pdata.class_cfg = ccfg.bonuses
 
     local t = prof.talents or {}
-    local vit_lv  = t.vitality     or 0
-    local gun_lv  = t.gunsmith     or 0
-    local fort_lv = t.fort_mastery or 0
+    local gun_lv = t.gunsmith or 0
+    local extra_hp = MetaUnlocks.talent_bonus(prof, 'vitality')
 
     -- 先移除上次营地系数，再套用新值，保留本局已选强化。
     local prior = pdata.meta_factors or {}
     local bonuses = ccfg.bonuses or {}
     local factors = {
-        gun_dmg_mult = 1 + gun_lv * 0.03,
+        gun_dmg_mult = 1 + MetaUnlocks.talent_bonus(prof, 'gunsmith'),
         reload_mult = math.max(0.65, 1 - gun_lv * 0.025),
-        fort_hp_mult = 1 + fort_lv * 0.06,
+        fort_hp_mult = 1 + MetaUnlocks.talent_bonus(prof, 'fort_mastery'),
         turret_dps_mult = bonuses.turret_dps_mult or 1,
         turret_ammo_mult = bonuses.turret_ammo_mult or 1,
     }
@@ -60,11 +59,11 @@ function LobbyMeta.apply_meta_bonuses_to_hero(pdata)
     end
     pdata.meta_factors = factors
     if pdata.hero and pdata.hero:is_alive() then
-        local delta = vit_lv * 15 - (pdata.meta_hp or 0)
+        local delta = extra_hp - (pdata.meta_hp or 0)
         if delta > 0 then
             pdata.hero:add_attr('最大生命', delta)
             pdata.hero:add_hp(delta)
-            pdata.meta_hp = vit_lv * 15
+            pdata.meta_hp = extra_hp
         end
         WeaponSystem.refresh_speed(pdata)
     end

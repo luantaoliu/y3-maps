@@ -16,6 +16,9 @@ local GameBalance        = require(ROOT .. 'configs.game_balance')
 local State              = require(ROOT .. 'scripts.core.state')
 local HudBridge          = require(ROOT .. 'scripts.ui.hud_bridge')
 local PlatformStore      = require(ROOT .. 'scripts.meta.platform_store')
+local Channel            = require(ROOT .. 'scripts.core.channel')
+local Tuning             = require(ROOT .. 'scripts.core.tuning')
+local InventorySystem    = require(ROOT .. 'scripts.core.inventory_system')
 
 local ArmorSystem = {}
 
@@ -58,9 +61,8 @@ function ArmorSystem.repair(pdata, amount)
         return false
     end
     local prof = pdata.profile or {}
-    local bench_lv = prof.armory_level or 1
-    local bench_mult = 1.0 + (bench_lv - 1) * 0.25
-    local plat_mult = PlatformStore.has_sku(pdata.player, 'auto_utility') and 1.30 or 1.0
+    local bench_mult = 1 + ArmorAndThrowables.hideout_level('armory_bench', prof.armory_level).repair_bonus
+    local plat_mult = 1 + PlatformStore.perk(pdata.player, 'repair_bonus', 0)
     local gain = math.floor(amount * bench_mult * plat_mult)
     pdata.armor.durability = math.min(pdata.armor.max_durability, (pdata.armor.durability or 0) + gain)
     HudBridge.play_sfx_2d('armor_repair', pdata.player)
@@ -75,7 +77,7 @@ end
 ---@param pdata table
 ---@return boolean
 function ArmorSystem.use_armor_plate(pdata)
-    if not State.ready(pdata) then
+    if not State.ready(pdata) or Channel.is_busy(pdata) then
         return false
     end
     if not pdata.armor then
@@ -86,28 +88,22 @@ function ArmorSystem.use_armor_plate(pdata)
         HudBridge.notify(pdata.player, '当前护甲耐久已满，无需更换插板。')
         return false
     end
-    local found_idx = nil
-    for idx, item in ipairs(pdata.bag or {}) do
-        if item.owner_pid == pdata.player_id and item.kind == 'consumable' and item.id == 'armor_plate' then
-            found_idx = idx
-            break
-        end
-    end
-    if not found_idx then
+    local index = InventorySystem.find_consumable(pdata, 'armor_plate')
+    if not index then
         HudBridge.notify(pdata.player, '背包里没有【军用防弹插板】（可在营地购买或搜箱获取）。')
         return false
     end
 
-    table.remove(pdata.bag, found_idx)
-    local dur = GameBalance.INTERACTION.armor_plate_time or 2.2
-    local repair_amt = GameBalance.INTERACTION.armor_plate_repair or 220
-    local now = y3.game.current_game_run_time()
-    pdata.busy_until = now + dur
-    pdata.busy_action = 'armor_plate'
+    local item = pdata.bag[index]
+    local dur = GameBalance.INTERACTION.armor_plate_time * Tuning.final(pdata, 'interact')
     HudBridge.notify(pdata.player, string.format('正在插入防弹陶瓷插板（%.1f 秒）...', dur))
-    y3.ltimer.wait(dur, function()
-        if State.ready(pdata) then
-            ArmorSystem.repair(pdata, repair_amt)
+    Channel.start(pdata, 'armor_plate', dur, function(completed)
+        local pos = InventorySystem.index_of(pdata, item)
+        if completed and pos then
+            table.remove(pdata.bag, pos)
+            ArmorSystem.repair(pdata, GameBalance.INTERACTION.armor_plate_repair)
+        else
+            HudBridge.notify(pdata.player, '更换插板被打断，插板未消耗。')
         end
     end)
     return true

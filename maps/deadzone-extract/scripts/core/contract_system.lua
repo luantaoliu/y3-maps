@@ -54,7 +54,7 @@ local function advance(objective_type, amount)
                 cdata.completed = true
                 local fcfg = cdata.cfg.bonus_fort and Fortifications.get(cdata.cfg.bonus_fort)
                 local active = State.get_active_players()
-                local mut_mult = (State.active_mutators and State.active_mutators.ammo_shortage) and 1.35 or 1.0
+                local mut_mult = State.mutator_mult('contract_cash_mult')
                 local total_reward = math.floor(cdata.cfg.reward_cash * mut_mult)
                 local each_cash = math.floor(total_reward / math.max(1, #active))
 

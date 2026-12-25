@@ -1,5 +1,11 @@
 --[[
-    地图分区、20~40 分钟时间轴、与 4 个自选撤离点配置
+    风险层刷怪池、单局时间轴、4 个自选撤离点
+    ================================================================
+    撤离点机关 device 由 scripts/core/defense.lua 按 kind 执行：
+      gate         按 block_ratio 拦下下一波普通敌人，Boss 可破门
+      aura         范围治疗
+      strike       沿直线引爆一串 burst
+      mounted_gun  固定机枪，消耗弹药
 ]]
 
 local MapZones = {}
@@ -8,36 +14,26 @@ local MapZones = {}
 MapZones.TIMELINE = {
     dusk_start_sec      = 15 * 60,  -- 15:00 进入黄昏（特感增多，提醒考虑路线）
     night_start_sec     = 30 * 60,  -- 30:00 正式入夜暴走（全图警报、丧尸强化）
-    hard_deadline_sec   = 40 * 60,  -- 40:00 死城失陷极限死线（未登机则团灭）
     day_hour            = 10.0,     -- Y3 昼夜小时：白天
     dusk_hour           = 17.5,     -- Y3 昼夜小时：黄昏
     night_hour          = 23.0,     -- Y3 昼夜小时：深夜
 }
 
--- 绿/黄/红三层探索区（以坐标半径粗分，上编辑器后可替换为精确矩形/多边形 Area）
+-- 三个风险层。哪个片区属于哪一层由 configs/maps_roster.lua 的 risk 决定，位置由城市种子决定
 MapZones.ZONES = {
     green = {
         id            = 'green',
-        name          = '绿区 · 外围民宅街区',
-        center        = { x = -3200, y = -3200 },
-        radius        = 2600,
-        ambient_cap   = 18,
+        name          = '绿区',
         spawn_pool    = { walker = 72, runner = 24, riot = 4 },
     },
     yellow = {
         id            = 'yellow',
-        name          = '黄区 · 警局与市立医院',
-        center        = { x = 0, y = -400 },
-        radius        = 2800,
-        ambient_cap   = 26,
+        name          = '黄区',
         spawn_pool    = { walker = 44, runner = 24, riot = 12, boomer = 8, hunter = 7, screamer = 5 },
     },
     red = {
         id            = 'red',
-        name          = '红区 · 军事基地与金库',
-        center        = { x = 3400, y = 3400 },
-        radius        = 2500,
-        ambient_cap   = 32,
+        name          = '红区',
         spawn_pool    = { walker = 26, runner = 22, riot = 16, boomer = 14, hunter = 12, screamer = 10 },
     },
 }
@@ -55,6 +51,7 @@ MapZones.EXTRACTION_POINTS = {
         hold_seconds    = 135,  -- 守点尸潮总时长
         boarding_window = 25,   -- 直升机落地登机倒计时
         reward_mult     = 1.0,
+        device          = { kind = 'gate', hint = '闸门拦下下一波四成普通敌人，暴君可破门', block_ratio = 0.40, sfx = 'gate_slam' },
         spawn_angles    = { 15, 35 }, -- 窄口：主要从单侧涌来，但尸潮与自爆胖子极具压迫感
         -- 难度分层：前两波稳步热身，【第 3 波终局总攻】陡然加压（逼出大背包囤墙+炮台或团队配合！）
         waves           = {
@@ -74,6 +71,8 @@ MapZones.EXTRACTION_POINTS = {
         hold_seconds    = 150,
         boarding_window = 25,
         reward_mult     = 1.2,
+        device          = { kind = 'aura', hint = '急救站为圈内队员治疗 15 秒', duration = 15, heal = 8,
+            sfx = 'med_station', vfx = 'vfx_heal_aura' },
         spawn_angles    = { 45, 225 }, -- 双路口夹角
         waves           = {
             { at_sec = 0,   counts = { walker = 18, runner = 7,  riot = 2, boomer = 1 } },
@@ -92,6 +91,8 @@ MapZones.EXTRACTION_POINTS = {
         hold_seconds    = 165,
         boarding_window = 25,
         reward_mult     = 1.35,
+        device          = { kind = 'strike', hint = '引爆油罐，重创桥面两侧直线上的敌人', burst = 'train_blast',
+            angle = 0, offsets = { -1300, -750, 750, 1300 } },
         spawn_angles    = { 0, 180 }, -- 长直道，利于狙击贯穿与机枪扫射
         waves           = {
             { at_sec = 0,   counts = { walker = 20, runner = 10, riot = 3, boomer = 2 } },
@@ -110,6 +111,8 @@ MapZones.EXTRACTION_POINTS = {
         hold_seconds    = 180,
         boarding_window = 30,
         reward_mult     = 1.6,  -- 富贵险中求 ×1.6 撤离倍率
+        device          = { kind = 'mounted_gun', hint = '操作重机枪，留在圈内，每秒消耗 3 发 5.56 弹，最多 20 秒',
+            duration = 20, ammo = 'rifle_556', ammo_cost = 3, range = 1400, targets = 5, damage = 240, pen = 0.6, sfx = 'mounted_mg' },
         spawn_angles    = { 0, 90, 180, 270 }, -- 四面围攻
         waves           = {
             { at_sec = 0,   counts = { walker = 22, runner = 12, riot = 5,  boomer = 2, hunter = 2 } },
@@ -118,26 +121,5 @@ MapZones.EXTRACTION_POINTS = {
         },
     },
 }
-
----判断某坐标属于哪一层区域（红 > 黄 > 绿；支持按战区自动约束最低区域等级）
----@param x number
----@param y number
----@param map_id integer?
----@return string zone_id
-function MapZones.get_zone_at(x, y, map_id)
-    if map_id == 3 then
-        return 'red'
-    end
-    local order = (map_id == 2) and { 'red', 'yellow' } or { 'red', 'yellow', 'green' }
-    for _, zid in ipairs(order) do
-        local z = MapZones.ZONES[zid]
-        local dx = x - z.center.x
-        local dy = y - z.center.y
-        if (dx * dx + dy * dy) <= (z.radius * z.radius) then
-            return zid
-        end
-    end
-    return (map_id == 2) and 'yellow' or 'green'
-end
 
 return MapZones

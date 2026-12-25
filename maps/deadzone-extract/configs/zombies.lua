@@ -10,10 +10,10 @@ local Zombies = {}
 
 -- 1~4 人联机动态缩放系数（特感数量独立收敛，防止 3~4 人自爆胖子指数级秒墙）
 Zombies.PLAYER_SCALING = {
-    [1] = { hp_mult = 0.84, count_mult = 0.78, special_count_mult = 0.80, boss_hp_mult = 0.80 },
-    [2] = { hp_mult = 1.08, count_mult = 1.40, special_count_mult = 1.25, boss_hp_mult = 1.40 },
-    [3] = { hp_mult = 1.22, count_mult = 1.95, special_count_mult = 1.55, boss_hp_mult = 2.05 },
-    [4] = { hp_mult = 1.35, count_mult = 2.45, special_count_mult = 1.85, boss_hp_mult = 2.80 },
+    [1] = { hp_mult = 0.84, count_mult = 0.60, special_count_mult = 0.70, boss_hp_mult = 0.50 },
+    [2] = { hp_mult = 1.08, count_mult = 1.30, special_count_mult = 1.25, boss_hp_mult = 1.25 },
+    [3] = { hp_mult = 1.22, count_mult = 2.08, special_count_mult = 1.55, boss_hp_mult = 2.05 },
+    [4] = { hp_mult = 1.35, count_mult = 2.95, special_count_mult = 1.85, boss_hp_mult = 2.80 },
 }
 
 -- 入夜狂暴加成
@@ -35,6 +35,7 @@ Zombies.LIST = {
         attack_range   = 110,
         wall_dmg_mult  = 1.45,
         hearing_mult   = 1.0,
+        material       = 'flesh', mass = 1.0, body_radius = 40,
         cash_reward    = 18,
         is_special     = false,
         is_boss        = false,
@@ -52,6 +53,7 @@ Zombies.LIST = {
         attack_range   = 110,
         wall_dmg_mult  = 0.9,
         hearing_mult   = 1.25,
+        material       = 'flesh', mass = 0.8, body_radius = 36, scent = 1.0,
         cash_reward    = 28,
         is_special     = false,
         is_boss        = false,
@@ -69,6 +71,7 @@ Zombies.LIST = {
         attack_range   = 120,
         wall_dmg_mult  = 1.4,
         hearing_mult   = 0.9,
+        material       = 'armor', mass = 1.8, body_radius = 48,
         cash_reward    = 80,
         is_special     = true,
         is_boss        = false,
@@ -86,16 +89,12 @@ Zombies.LIST = {
         attack_range   = 130,
         wall_dmg_mult  = 2.6,
         hearing_mult   = 1.0,
+        material       = 'flesh', mass = 1.5, body_radius = 56,
+        payload        = { broken = { burst = 'boomer_blast' } },
         cash_reward    = 110,
         is_special     = true,
         is_boss        = false,
-        ability        = {
-            type            = 'explode_on_death',
-            radius          = 360,
-            player_damage   = 54,
-            fort_damage     = 960,  -- 极强拆墙炸弹！不远程狙杀或买钢板加固极易破防
-            noise_radius    = 1900,
-        },
+        ability        = nil,  -- 自爆由载荷 payload 声明，见 configs/world_laws.lua 的 boomer_blast
     },
 
     hunter = {
@@ -109,6 +108,7 @@ Zombies.LIST = {
         attack_range   = 130,
         wall_dmg_mult  = 0.8,
         hearing_mult   = 1.35,
+        material       = 'flesh', mass = 0.9, body_radius = 40, scent = 1.3,
         cash_reward    = 125,
         is_special     = true,
         is_boss        = false,
@@ -132,6 +132,7 @@ Zombies.LIST = {
         attack_range   = 120,
         wall_dmg_mult  = 0.6,
         hearing_mult   = 1.5,
+        material       = 'flesh', mass = 0.9, body_radius = 38,
         cash_reward    = 145,
         is_special     = true,
         is_boss        = false,
@@ -141,6 +142,55 @@ Zombies.LIST = {
             cooldown        = 13.0,
             noise_radius    = 2400, -- 吸引大范围丧尸
             summon_count    = 6,    -- 额外召出 6 只疾跑/行尸
+            keep_range      = 620,  -- 协同度高的城市里会停在这个距离外
+        },
+    },
+
+    tanker = {
+        id             = 'tanker',
+        name           = '背罐工程尸',
+        unit_id_key    = 'zombie_tanker',
+        hp             = 260,
+        armor          = 8,
+        move_speed     = 235,
+        attack_dmg     = 24,
+        attack_range   = 125,
+        wall_dmg_mult  = 1.6,
+        hearing_mult   = 1.0,
+        material       = 'flesh', mass = 1.6, body_radius = 50,
+        payload        = {
+            thermal = { min_power = 20, burst = 'tanker_rupture', consume = false },
+            broken  = { burst = 'tanker_rupture' },
+        },
+        cash_reward    = 130,
+        is_special     = true,
+        is_boss        = false,
+        ability        = nil,
+    },
+
+    spitter = {
+        id             = 'spitter',
+        name           = '防化酸液尸',
+        unit_id_key    = 'zombie_spitter',
+        hp             = 230,
+        armor          = 10,
+        move_speed     = 250,
+        attack_dmg     = 18,
+        attack_range   = 120,
+        wall_dmg_mult  = 1.0,
+        hearing_mult   = 1.1,
+        material       = 'flesh', mass = 1.1, body_radius = 42,
+        cash_reward    = 160,
+        is_special     = true,
+        is_boss        = false,
+        ability        = {
+            type            = 'lob_burst',
+            burst           = 'acid_glob',
+            trigger_range   = 880,
+            cooldown        = 7.0,
+            flight_sec      = 0.9,  -- 抛射飞行时间，给玩家走位窗口
+            prefers         = 'fort',
+            keep_range      = 640,
         },
     },
 
@@ -155,6 +205,7 @@ Zombies.LIST = {
         attack_range   = 185,
         wall_dmg_mult  = 3.6,   -- 拆墙噩梦，需重机枪+狙击+炮台集火
         hearing_mult   = 1.4,
+        material       = 'armor', mass = 6.0, body_radius = 90,
         cash_reward    = 1500,
         is_special     = true,
         is_boss        = true,
@@ -163,10 +214,13 @@ Zombies.LIST = {
             cleave_radius   = 280,
             cooldown        = 6.5,
             fort_damage     = 950,
-            player_damage   = 56,
+            player_damage   = 36,
         },
     },
 }
+
+-- 听力最好的感染者倍率，用于一次性框定声音查询范围
+Zombies.MAX_HEARING = 1.5
 
 ---获取人数对应的动态倍率
 ---@param player_count integer

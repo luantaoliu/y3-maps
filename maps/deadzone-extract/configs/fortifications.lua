@@ -3,6 +3,12 @@
     ================================================================
     工事占背包格数，玩家在搜索阶段需要权衡“带大红”还是“带炮台/防护墙”
     用于终局自选撤离点的尸潮防守战。
+
+    世界属性（与街边物件同一套写法，反应由 configs/world_laws.lua 推导）：
+      material     材质，metal 会导电
+      body_radius  占地半径            solid   是否实心（能把怪撞晕）
+      payload      损毁或受热时放出的东西
+      emitter      自带能量源          light_radius  强光半径（照明，也会引怪）
 ]]
 
 local Fortifications = {}
@@ -14,6 +20,7 @@ Fortifications.LIST = {
         rarity       = 'common',
         kind         = 'barrier',
         unit_id_key  = 'fort_wire',
+        material     = 'metal', body_radius = 120,
         max_hp       = 650,
         armor        = 2,
         slow_radius  = 240,
@@ -30,6 +37,7 @@ Fortifications.LIST = {
         rarity       = 'uncommon',
         kind         = 'wall',
         unit_id_key  = 'fort_wall_riot',
+        material     = 'metal', body_radius = 78, solid = true,
         max_hp       = 2150,
         armor        = 11,
         deploy_time  = 1.8,
@@ -44,13 +52,11 @@ Fortifications.LIST = {
         rarity       = 'uncommon',
         kind         = 'trap',
         unit_id_key  = 'fort_claymore',
+        material     = 'metal', body_radius = 20,
         max_hp       = 120,
         armor        = 0,
         trigger_rad  = 200,
-        blast_rad    = 420,
-        blast_damage = 420,
-        armor_pen    = 0.45,
-        noise_radius = 1800,
+        burst        = 'claymore',
         deploy_time  = 1.0,
         value        = 750,
         desc         = '丧尸踏入触发半径立即爆破，重创特感与密集尸群。',
@@ -62,6 +68,7 @@ Fortifications.LIST = {
         rarity       = 'uncommon',
         kind         = 'supply',
         unit_id_key  = 'fort_ammo_box',
+        material     = 'metal', body_radius = 45,
         max_hp       = 450,
         armor        = 4,
         charges      = 4,     -- 全队总共可补给 4 次
@@ -77,9 +84,11 @@ Fortifications.LIST = {
         rarity       = 'uncommon',
         kind         = 'utility',
         unit_id_key  = 'fort_floodlight',
+        material     = 'metal', body_radius = 40,
         max_hp       = 500,
         armor        = 4,
-        vision_rad   = 1800,
+        light_radius = 1800,
+        gun_range    = 1.10,  -- 照明范围内的枪械射程
         deploy_time  = 1.2,
         value        = 800,
         desc         = '入夜撤离神器，大幅扩展阵地视野并让射程内的狙击/炮台提前索敌。',
@@ -91,6 +100,8 @@ Fortifications.LIST = {
         rarity       = 'rare',
         kind         = 'turret',
         unit_id_key  = 'fort_turret_mg',
+        material     = 'metal', body_radius = 50, solid = true,
+        ammo_supply  = 'rifle_556',
         max_hp       = 950,
         armor        = 8,
         deploy_time  = 2.2,
@@ -113,6 +124,8 @@ Fortifications.LIST = {
         rarity       = 'epic',
         kind         = 'turret',
         unit_id_key  = 'fort_turret_sg',
+        material     = 'metal', body_radius = 52, solid = true,
+        ammo_supply  = 'shotgun_12g',
         max_hp       = 1100,
         armor        = 10,
         deploy_time  = 2.5,
@@ -136,6 +149,8 @@ Fortifications.LIST = {
         rarity       = 'legendary',
         kind         = 'turret',
         unit_id_key  = 'fort_turret_gatling',
+        material     = 'metal', body_radius = 60, solid = true,
+        ammo_supply  = 'rifle_556',
         max_hp       = 1500,
         armor        = 14,
         deploy_time  = 3.0,
@@ -161,13 +176,16 @@ Fortifications.LIST = {
         kind         = 'trap',
         exclusive_map= 2,
         unit_id_key  = 'fort_fuel_barrel',
+        material     = 'metal', body_radius = 42,
+        payload      = {
+            thermal = { min_power = 12, burst = 'fuel_barrel', consume = true, delay = 0.2 },
+            kinetic = { min_power = 80, burst = 'fuel_barrel', consume = true },
+            broken  = { burst = 'fuel_barrel' },
+        },
         max_hp       = 180,
         armor        = 0,
         trigger_rad  = 240,
-        blast_rad    = 480,
-        blast_damage = 580,
-        armor_pen    = 0.65,
-        noise_radius = 2200,
+        burst        = 'fuel_barrel',
         deploy_time  = 1.2,
         value        = 1800,
         desc         = '【图2专属】摆在集装箱路口或地铁站台口，引爆后大范围烈焰爆破重创尸潮！',
@@ -180,13 +198,17 @@ Fortifications.LIST = {
         kind         = 'utility',
         exclusive_map= 2,
         unit_id_key  = 'fort_generator',
+        material     = 'metal', body_radius = 48, solid = true,
+        -- 外壳漏电：贴着钢墙或积水时整排带电，对绝缘手套里的小队威力很小
+        emitter      = { kind = 'electric', power = 34, every = 1.0, reach = 60, by_team = { squad = 4 } },
         max_hp       = 800,
         armor        = 6,
         buff_radius  = 650,
+        light_radius = 650,
         turret_boost = 1.25,  -- 为周围 6.5 米内所有自动炮台提供 +25% 射速/伤害！
         deploy_time  = 2.0,
         value        = 4200,
-        desc         = '【图2专属】照亮暗黑地铁站台，并为周围所有炮台提供 +25% 电力超频火力！',
+        desc         = '【图2专属】照亮周围并给炮台 +25% 火力；外壳漏电，挨着钢墙或站在积水里能让整排通电。',
     },
 
     -- 【图 03 零号研究所专属工事】
@@ -197,6 +219,9 @@ Fortifications.LIST = {
         kind         = 'turret',
         exclusive_map= 3,
         unit_id_key  = 'fort_turret_flamer',
+        material     = 'metal', body_radius = 58, solid = true,
+        ammo_supply  = 'shotgun_12g',
+        on_hit       = { stimulus = 'thermal', power = 14, radius = 120, squad_power = 3 },
         max_hp       = 1350,
         armor        = 12,
         deploy_time  = 2.6,
@@ -221,6 +246,7 @@ Fortifications.LIST = {
         rarity         = 'epic',
         kind           = 'emp',
         unit_id_key    = 'fort_turret_emp',
+        material       = 'metal', body_radius = 50, solid = true,
         max_hp         = 1050,
         armor          = 9,
         deploy_time    = 2.2,

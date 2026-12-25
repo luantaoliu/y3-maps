@@ -1,50 +1,63 @@
-# Windows 上手 Y3 编辑器 · 30 分钟极速跑通第一局清单
+# Windows 上手 Y3 编辑器 · 30 分钟跑通第一局
 
-> 当你把 `y3-maps` 迁到 Windows 并装好 Y3 编辑器后，**不需要先做完 20 把枪的模型和 40 条音效**——照下面 5 步，30 分钟内就能进游戏跑通整套搜打撤 + 炮台防线 + 尸潮撤离！
-
----
+不需要先做完模型和音效。下面几步做完就能进游戏跑通搜刮、布防、守尸潮、撤离。
 
 ## 第 1 步：建图与挂载脚本（5 分钟）
-1. 打开 Y3 编辑器，新建空白地图工程（例如 `DeadzoneMap`），用 VS Code 的 `sumneko.y3-helper` 初始化 `script/y3/`。
-2. 把本仓库里的 `maps/deadzone-extract/` 复制或软链接为：
-   `<你的Y3地图工程>/maps/EntryMap/script/deadzone/`
-3. 打开 `<你的Y3地图工程>/maps/EntryMap/script/可重载的代码.lua`（或 `main.lua`），加上一行：
+
+1. 新建空白地图工程，用 VS Code 的 `sumneko.y3-helper` 初始化 `script/y3/`。
+2. 在 `maps/deadzone-extract/` 目录执行，把脚本装进工程（路径换成你自己的）：
+
+   ```powershell
+   python tools/build_script_package.py "D:/DeadzoneMap/maps/EntryMap/script"
+   ```
+
+   它会生成 `script/deadzone/`，里面有 `configs/`、`scripts/` 和跨图共用的 `shared/scripts/`。手动复制时别漏掉仓库根目录的 `shared/`，否则启动就会报找不到模块。
+3. 在工程入口脚本（`可重载的代码.lua` 或 `main.lua`）加一行：
+
    ```lua
    include 'deadzone.scripts.main'
    ```
 
----
+以后更新脚本重跑第 2 条即可。工具会把原有的三个目录备份到与 `script` 同级的 `deadzone-backup-*` 目录。若 v1.4 使用了软链接或目录联接，先备份工程编号表，解除链接并保留源目录，再把旧表放回普通目录 `script/deadzone/configs/editor_ids.lua` 后安装。
 
-## 第 2 步：首日只需建 6 个“最小测试物编”（10 分钟）
-打开 Y3 物编 → 单位，直接从官方免费现代资源包里挑模型，建出下面 6 个单位并记下它们的数字 ID：
+安装工具会保留工程的 `configs/editor_ids.lua`，加载时从 `configs/editor_defaults.lua` 补齐缺失字段。旧表中已有的 0 也会保留。需要绑定新资源时，参照默认表在旧表的 `return EditorIDs` 之前补入对应字段。
 
-| 最小单位 | 推荐模型（Y3 官方免费库） | 填到 `configs/editor_ids.lua` 哪些键（首日可复用） |
-| :--- | :--- | :--- |
-| ① 幸存者英雄 | 现代持枪士兵 | `survivor_hero` |
-| ② 普通丧尸 | 丧尸/行尸 | `zombie_walker`、`zombie_runner`、`zombie_screamer` |
-| ③ 重甲/巨型丧尸 | 体型放大 1.5 倍的壮汉丧尸 | `zombie_riot`、`zombie_boomer`、`zombie_hunter`、`zombie_tyrant` |
-| ④ 防爆防护墙 | 沙袋/路障/铁栅栏（设碰撞阻挡） | `fort_wire`、`fort_wall_riot`、`fort_claymore`、`fort_ammo_box`、`fort_floodlight` |
-| ⑤ 自动炮台 | 现代哨戒机枪塔/防御塔 | `fort_turret_mg`、`fort_turret_sg`、`fort_turret_gatling` |
-| ⑥ 物资箱/信标 | 军用木箱/补给箱 | `loot_crate`、`airdrop_crate`、`extract_beacon`、`rescue_heli`、`ally_relic_bag` |
+## 第 2 步：最小物编（10 分钟）
 
-> **关键省时技巧**：`configs/editor_ids.lua` 里所有音效（`sfx`）、特效（`vfx`）、投射物（`projectiles`）在首日**全保持 `0` 即可**，代码会自动安全跳过，绝不报错！等玩法跑通后再按 [02-assets-audio-checklist.md](./02-assets-audio-checklist.md) 逐批补齐枪声和特效。
+从官方免费资源里挑模型，建好后把数字 ID 填到工程里的 `deadzone/configs/editor_ids.lua`。
 
----
+| 物编 | 类型 | 填到哪些键 |
+|---|---|---|
+| 持枪士兵 | 单位 | `units.survivor_hero` |
+| 普通丧尸 | 单位 | `units.zombie_walker`、`zombie_runner`、`zombie_screamer` |
+| 壮汉丧尸 | 单位 | `units.zombie_riot`、`zombie_boomer`、`zombie_hunter`、`zombie_tyrant` |
+| 防护墙 | 单位，带碰撞 | `units.fort_wall_riot`、`fort_wire`、`fort_claymore`、`fort_ammo_box`、`fort_floodlight` |
+| 哨戒炮 | 单位 | `units.fort_turret_mg`、`fort_turret_sg`、`fort_turret_gatling` |
+| 木箱、信标 | 单位 | `units.loot_crate`、`airdrop_crate`、`extract_beacon`、`rescue_heli`、`ally_relic_bag` |
+| **一段墙** | **可破坏物，宽 140** | `props.wall_solid`、`wall_weak`、`door_sealed` |
 
-## 第 3 步：检查阵营与地图大小（5 分钟）
-1. 地图尺寸拉到 `14000 × 14000` 以上（保证 `editor_ids.points` 的 `±4200` 坐标都在地形可行走区内）。
-2. 玩家设置：
-   - 玩家 `1 ~ 4`：用户玩家，同一阵营（友军）。
-   - 玩家 `31`（中立敌对/AI 槽位）：设为与玩家 `1 ~ 4` **敌对**，供刷丧尸用。
+- **正式试玩请绑定三种墙体**。未绑定的墙段会开放通行，密室和战斗难度会受到影响。
+- 表里已有的 `1342…` 数字是占位，**没建对应物编的键要改成 `0`**，这样才会按 `unit_fallbacks` 借用别的单位。`survivor_hero` 必须真实存在。
+- 音效、特效、投射物、街边物件首日全留 `0`，脚本会跳过表现，逻辑照常。
+- 单位的**攻击范围**在物编里设置，建议值见 [素材清单第五节](02-assets-audio-checklist.md#五物编里要手动设置的数值)。英雄关闭原生自动普攻，否则按 Z 停火后仍会攻击。
 
----
+## 第 3 步：地形与阵营（5 分钟）
 
-## 第 4 步　验证 v1.3
+1. 地形至少 `12000 × 12000`，中心在原点，**保持平整空地**。街区、墙、撤离点和刷怪位都由种子生成，占地约 `10080 × 10080`，不需要手摆。
+2. 玩家 1~4 设为用户玩家、互为友军；玩家 31 设为与他们敌对。
+3. 在存档设置里开启表槽位 1，允许覆盖。
 
-先在无正式存档的测试工程运行。配置中的数字为待核对的物编映射。按实际启用的系统补齐单位，包括补给丧尸、密室门、电台、配电箱、列车和各类工事。英雄关闭原生自动普攻，防止 Z 停火仍有攻击。高架按东西向铺设。新地点见 `configs/expedition.lua`。
+## 第 4 步：进游戏验证
 
-1. 开局 20 秒内选模式、难度和战区。正式设置默认关闭调试指令。整备后右键移动，按 Z 停火，Shift 潜行，空格集火。
-2. 空地按 F 不出货。两人同时搜同一箱，先搜者离开范围，另一人应能重新开箱。查看 `-bag` 与 `-base`。
-3. 在图一等到 03:00，按 M 找到首个事件。警报事件期间全队离开会暂停，回来继续，完成后按 F 领取。黑市直接交易。
-4. 前往隧道按 X，布防后按 E 启动闸门。最后八秒先测试全员 Y，再测试有人拒绝或未投，确认不会强制加守。下局检查材料和现金。
-5. 需要快速调试时，在本地测试副本将 `configs/game_balance.lua` 的 `debug_commands` 改为 `true`，重启后可用 `-gun m249`、`-fort turret_mg`、`-airdrop`、`-extract 1`。远程呼救后仍需返回阵地。不要在正式存档或发布版本启用。
+先用测试工程，不要动正式存档。
+
+1. 队长输入 `-map 1`、`-seed 582914`，20 秒后开局。绕城走一圈，确认墙的位置和碰撞一致。
+2. 再开一局同样的种子，城市应完全相同，物资不同；加 `-lock_loot` 后物资也相同。
+3. 对着燃油桶开几枪：应先漏油，再遇明火才轰燃。拧开消防栓后走进水里，身上的火应熄灭。
+4. 平时应完全没有背景音乐；引来一群追兵后低频脉冲渐入，脱离几秒后渐出。没绑 `threat_*` 时应静默且不报错。
+5. 按 M 找到 1 号撤离点，按 X 呼救，布防，按 E 放下闸门。最后八秒先测全员 Y，再测有人不同意，应直接登机。
+6. 被猎手按倒时，队友打死猎手或扔震撼弹应立刻脱身。
+
+需要快速调试时，把工程里 `configs/game_balance.lua` 的 `debug_commands` 改为 `true`，可用 `-gun m249`、`-fort turret_mg`、`-strike`、`-airdrop`、`-extract 1`。发布前改回 `false`。
+
+**地形碰撞码**：只有自己在编辑器里手摆了额外障碍时才需要。站到障碍旁输入 `-collision` 读出类型码，填进 `editor_ids.lua` 的 `terrain.solid_collision_types`。官方文档没列出这些取值，所以默认留空。

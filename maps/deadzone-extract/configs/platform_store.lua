@@ -11,6 +11,9 @@
        团灭装备保险、月卡便利与联机酷炫外观。
 ]]
 
+local ROOT = (...):match('^(.*)configs%.') or ''
+local ComfortModules = require(ROOT .. 'configs.comfort_modules')
+
 local PlatformStoreCfg = {}
 
 PlatformStoreCfg.SKUS = {
@@ -193,6 +196,16 @@ PlatformStoreCfg.SKU_ORDER = {
     'char_scout', 'char_demoman', 'char_vanguard', 'char_turret_master',
     'insurance_ticket', 'skin_gold_tracer', 'skin_blackhawk_flare',
 }
+
+-- 手感调校模块：数值与说明只在 configs/comfort_modules.lua 维护一份
+for _, id in ipairs(ComfortModules.ORDER) do
+    local m = ComfortModules.LIST[id]
+    PlatformStoreCfg.SKUS[id] = {
+        id = id, name = m.name, kind = 'permanent', price_rmb = m.price_rmb, store_key = m.store_key,
+        module = true, desc = m.desc,
+    }
+    table.insert(PlatformStoreCfg.SKU_ORDER, id)
+end
 
 function PlatformStoreCfg.get(sku_id)
     return PlatformStoreCfg.SKUS[sku_id]

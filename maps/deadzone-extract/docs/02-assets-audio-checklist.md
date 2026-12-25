@@ -1,9 +1,15 @@
-# 《死城撤离》v1.4 Y3 美术模型、特效、音效与 BGM 完整清单
+# 《死城撤离》v2.0 美术、特效、音效清单
 
-> 本清单与 [configs/editor_ids.lua](../configs/editor_ids.lua) 100% 一一对应。  
-> 切到 Windows 打开 Y3 编辑器后，只需按本表去 **Y3 官方资源商城**（优先免费模型/特效）与 **Freesound.org / Mixkit.co / Sonniss GDC 免费音效包** 下载素材，导入后把生成的数字 ID 填进 `editor_ids.lua` 即可生效。
-
----
+> 键名与 [configs/editor_ids.lua](../configs/editor_ids.lua) 一一对应。在编辑器里导入素材后，把数字 ID 填到同名键即可生效。
+> 留 `0` 的键会静默跳过，玩法不受影响，可以分批补。
+>
+> **想先听到声音**：在 `maps/deadzone-extract/` 目录执行下面的命令，会生成全部 102 个音效键的单声道占位 WAV，文件名就是键名。
+>
+> ```powershell
+> node tools/build_placeholder_audio.mjs "D:/deadzone-placeholder-sfx"
+> ```
+>
+> 占位音效是合成的，只用来核对触发时机和远近，正式版请换成实录素材。
 
 ## 一、26 把真实枪械：独立 3D 音效与弹道特效对照表（含图 2 / 图 3 专属 6 重器）
 
@@ -44,27 +50,68 @@
 
 ---
 
-## 二、机械、战斗反馈、撤离机关与动态 BGM 完整清单（v1.4 全量）
+## 二、战斗与操作音效
 
-1. **换弹与弹匣（6 条）**：`reload_pistol`、`reload_rifle`、`reload_shotgun`、`reload_lmg`、`reload_done`（拉栓上膛完成）、`low_ammo_click`（最后 3 发预警）、`dry_fire_click`（空仓咔哒）。
-2. **命中与护甲（5 条）**：`hit_crit`（清脆暴击确认音）、`hit_armor_ricochet`（打防爆甲金属叮当跳弹）、`kill_special`（特感/Boss 击杀确认音）、`armor_break`（陶瓷插板碎裂）、`armor_repair`（插板装入咔哒）。
-3. **投掷与工事（10 条）**：`grenade_frag`、`grenade_flash`、`grenade_smoke`、`grenade_molotov`、`turret_mg_fire`、`turret_sg_fire`、`turret_gatling`、`turret_flamer_fire`、`turret_emp_pulse`（EMP 电磁脉冲嗡鸣）、`fort_place`、`fort_repair`、`claymore_boom`。
-4. **战区专属、撤离机关与危机事件（18 条）**：
-   - 战区专属：`decoy_fire_loop`、`train_horn`、`power_switch_on`、`gas_cough`、`vault_alarm`、`sos_beep`
-   - 撤离机关：`gate_slam`（1 号隧道闸门重砸）、`med_station`（2 号急救站启动）、`tank_explosion`（3 号油罐大爆炸）、`mounted_mg`（4 号重机枪扫射）
-   - 危机与节奏：`zombie_scream`、`zombie_boomer_boom`、`loot_open`、`loot_red_drop`、`flare_launch`、`heli_approach`、`night_siren`、`heartbeat_low_hp`、`ally_downed`、`revive_done`、`vote_tick`
-   - 技能与成长：`skill_cast`（角色 `[C]` 技能）、`perk_offer`、`perk_pick`、`ui_purchase`
-5. **动态场景 BGM 状态机（5 条，立体声循环 OGG）**：
-   - `bgm_day`：低沉稀疏废土吉他/风声（白天探索）
-   - `bgm_dusk`：压迫感低频脉冲（黄昏 / 图 2 落地）
-   - `bgm_night`：急促弦乐与低鼓（入夜暴走）
-   - `bgm_extraction`：高燃战术工业电音/军鼓（撤离守尸潮 / 无尽模式）
-   - `bgm_boss`：重铜管震撼 Boss 战主题曲（暴君登场）
+1. **换弹**：`reload_pistol`、`reload_rifle`、`reload_shotgun`、`reload_lmg`、`reload_done`、`low_ammo_click`（剩 3 发）、`dry_fire_click`（空仓）。
+2. **命中与护甲**：`hit_crit`、`hit_armor_ricochet`、`kill_special`、`armor_break`、`armor_repair`。
+3. **投掷与工事**：`grenade_frag`、`grenade_flash`、`grenade_smoke`、`grenade_molotov`、`c4_plant`、`c4_boom`、`turret_mg_fire`、`turret_sg_fire`、`turret_gatling`、`turret_flamer_fire`、`turret_emp_pulse`、`fort_place`、`fort_repair`、`claymore_boom`。
+4. **感染者**：`zombie_growl`（受惊低吼，连锁惊群的提示）、`zombie_scream`、`zombie_boomer_boom`、`spitter_spit`。
+5. **搜刮、撤离与事件**：`loot_open`、`loot_red_drop`、`vault_alarm`、`sos_beep`、`decoy_fire_loop`、`power_switch_on`、`gas_cough`、`flare_launch`、`gate_slam`、`med_station`、`tank_explosion`、`mounted_mg`、`heli_approach`、`train_horn`、`vote_tick`、`night_siren`。
+6. **状态与成长**：`heartbeat_low_hp`、`ally_downed`、`revive_done`、`skill_cast`、`perk_offer`、`perk_pick`、`ui_purchase`。
 
----
+## 三、v2.0 新增：理化反应与空袭
 
-## 三、粒子特效与单位模型清单（v1.4 增量）
+一种反应对应一组声音和特效，对应关系在 [configs/world_cues.lua](../configs/world_cues.lua)，换表现只改那张表。
 
-- **新增粒子（5 条）**：`vfx_heal_aura`（军医/医院医疗绿光圈）、`vfx_emp_pulse`（EMP 蓝紫电磁扩散圈）、`vfx_focus_mark`（小队集火/弱点标定红标）、`vfx_flare_blue`（平台幽蓝信号烟柱）、`vfx_taunt_shield`（重盾手防爆护盾光波）。
-- **新增工事单位（1 个）**：`fort_turret_emp`（现代三脚架雷达/电磁干扰塔模型）。
-- **性能铁律**：次要高频粒子（血雾/火花/抛壳）统一经 `FxManager.spawn_vfx(..., { minor = true })` 限流 `<= 28/秒`，确保 300 尸潮 + 4 人齐射稳定 60 FPS。
+| 现象 | 音效键 | 特效键 | 素材要点 |
+|---|---|---|---|
+| 消防栓喷水、积水 | `hydrant_burst`、`water_loop` | `vfx_hydrant_jet`、`vfx_water_pool` | 水柱约 14 秒；积水贴地，半透明反光 |
+| 燃油铺开、轰燃 | `oil_spill`、`oil_ignite`、`fuel_blast` | `vfx_oil_pool`、`vfx_fuel_blast` | 轰燃先吸气后闷响 |
+| 可燃气、云爆 | `gas_leak`、`gas_blast` | `vfx_gas_cloud`、`vfx_gas_blast` | 气云要能遮挡视线；云爆是全场最响的一声 |
+| 电弧、导电 | `electric_arc`、`electric_hum` | `vfx_arc`、`vfx_electrified` | 嗡鸣音量压低，会反复触发 |
+| 液氮、结冰、碎甲 | `cryo_burst`、`ice_form`、`armor_shatter` | `vfx_cryo_burst`、`vfx_ice_sheet`、`vfx_frozen`、`vfx_armor_shatter` | 碎甲要清脆，和普通跳弹区分开 |
+| 强酸 | `acid_splash`、`acid_sizzle` | `vfx_acid_splash`、`vfx_acid_pool` | 黄绿色，与燃油一眼可分 |
+| 灭火、冲酸 | `steam_hiss` | `vfx_steam` | |
+| 撞墙 | `wall_slam` | `vfx_wall_slam` | 低频闷响加尘土 |
+| 着火附着、破墙、隐患标记 | — | `vfx_burning`、`vfx_breach`、`vfx_hazard_mark` | |
+| 警报车 | `car_alarm_loop` | `vfx_alarm_flash` | 脚本负责启停，素材本身做成可循环 |
+| A-10、白磷 | `a10_dive`、`a10_gun`、`phosphorus_drop` | `vfx_a10_impact`、`vfx_phosphorus` | 俯冲声比落弹早 2.4 秒 |
+
+**沿用旧版的特效键**：命中 `hit_flesh`、`hit_heavy_blood`、`hit_armor_spark`、`shell_eject`；爆炸与投掷 `explosion_boomer`、`explosion_claymore`、`explosion_frag`、`vfx_flashbang`、`vfx_smoke_cloud`、`vfx_fire_pool`、`vfx_decoy_spark`；技能与状态 `scream_wave`、`downed_marker`、`vfx_heal_aura`、`vfx_emp_pulse`、`vfx_focus_mark`、`vfx_taunt_shield`、`vfx_toxic_fog`；撤离与掉落 `flare_red_smoke`、`vfx_flare_blue`、`heli_landing_dust`、`loot_red_beam`。
+
+**动态威胁配乐**（立体声循环 OGG）：`threat_coastal`、`threat_harbor`、`threat_winter`，每座城市一条。平时完全没有音乐，被追时 4 秒淡入，脱离后 6 秒淡出。素材应是克制的低频脉冲，不要旋律和人声。旧版五条 `bgm_*` 已取消，不用再做。
+
+## 四、模型与场景物件
+
+| 分类 | 键 | 说明 |
+|---|---|---|
+| **城市墙体，优先做** | `props.wall_solid`、`wall_weak`、`door_sealed` | 可破坏物，单格宽 140，长墙沿 X 轴拉伸。未绑定的墙段会开放通行。脆弱墙要有裂纹，封堵门要有木板或铁链，让人看出能炸 |
+| 街边物件 | `props.prop_hydrant`、`prop_fuel_drum`、`prop_car`、`prop_transformer`、`prop_gas_valve`、`prop_cryo_tank`、`prop_container` | 没绑时逻辑仍在但看不见，因此图 1 至少要先绑油桶、消防栓、轿车 |
+| 新增感染者 | `units.zombie_tanker`（背罐工程尸）、`zombie_spitter`（防化酸液尸） | 没绑时借用自爆胖子和尖叫者 |
+| 通讯支点 | `units.comms_hub` | 没绑时借用求救终端 |
+| 角色与皮肤外观 | `models.char_*`、`models.skin_*`、`models.zombie_*` | 只换模型，不影响物编数值 |
+| 单张地图换素材 | `map_overrides[地图编号]` | 例如图 3 的行尸换成雪地款 |
+
+第三方模型没有 `weapon`、`origin` 挂点时，把 `sockets` 里对应的 `socket` 设为 `nil`，会改用朝向偏移。
+
+## 五、物编里要手动设置的数值
+
+普通攻击由 Y3 单位自己完成，脚本不会改攻击范围，需要在物编里照这张表填，否则感染者可能够不到墙后的人或隔着墙打人。下表与坐标同一口径（一格墙宽 140）。物编界面显示的单位可能不同，填完请拿一格墙宽对照实测。
+
+| 感染者 | 攻击范围 |
+|---|---|
+| 普通行尸 | 110 |
+| 疾跑丧尸 | 110 |
+| 防爆警尸 | 120 |
+| 自爆胖子 | 130 |
+| 扑杀猎手 | 130 |
+| 尖叫者 | 120 |
+| 背罐工程尸 | 125 |
+| 防化酸液尸 | 120 |
+| 暴君（重甲变异体） | 185 |
+
+其余生命、攻击、移速由脚本在刷怪时写入。
+
+## 六、性能
+
+血雾、火花、抛壳等次要粒子统一限流，每秒最多 28 个。同一种枪声按声源限制重播间隔，不同玩家互不吞音。全场感染者上限 300。数值都在 [configs/game_balance.lua](../configs/game_balance.lua)。

@@ -18,7 +18,6 @@ Rarity.TIERS = {
         color_hex   = '#D6DCE5',
         color_tag   = '|cFFD6DCE5',
         value_mult  = 1.0,
-        drop_weight = 48,
     },
     uncommon = {
         id          = 'uncommon',
@@ -28,7 +27,6 @@ Rarity.TIERS = {
         color_hex   = '#4ADE80',
         color_tag   = '|cFF4ADE80',
         value_mult  = 2.0,
-        drop_weight = 30,
     },
     rare = {
         id          = 'rare',
@@ -38,7 +36,6 @@ Rarity.TIERS = {
         color_hex   = '#38BDF8',
         color_tag   = '|cFF38BDF8',
         value_mult  = 4.0,
-        drop_weight = 14,
     },
     epic = {
         id          = 'epic',
@@ -48,7 +45,6 @@ Rarity.TIERS = {
         color_hex   = '#C084FC',
         color_tag   = '|cFFC084FC',
         value_mult  = 8.5,
-        drop_weight = 6,
     },
     legendary = {
         id          = 'legendary',
@@ -58,7 +54,6 @@ Rarity.TIERS = {
         color_hex   = '#FACC15',
         color_tag   = '|cFFFACC15',
         value_mult  = 18.0,
-        drop_weight = 2,
     },
     red_loot = {
         id          = 'red_loot',
@@ -68,7 +63,6 @@ Rarity.TIERS = {
         color_hex   = '#EF4444',
         color_tag   = '|cFFEF4444',
         value_mult  = 40.0,
-        drop_weight = 0.6,
     },
 }
 

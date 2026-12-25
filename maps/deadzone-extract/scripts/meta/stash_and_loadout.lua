@@ -11,6 +11,7 @@
 local ROOT = (...):match('^(.*)scripts%.') or ''
 local Rarity          = require(ROOT .. 'configs.rarity')
 local MetaUnlocks     = require(ROOT .. 'configs.meta_unlocks')
+local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
 local Weapons         = require(ROOT .. 'configs.weapons')
 local Fortifications  = require(ROOT .. 'configs.fortifications')
 local HudBridge       = require(ROOT .. 'scripts.ui.hud_bridge')
@@ -32,7 +33,7 @@ function StashAndLoadout.recalc_bag_limit(pdata)
     local mob_lv = (prof.talents and prof.talents.mobility) or 0
     local talent_extra = math.floor(mob_lv / 3)
     local char_extra = (ccfg.bonuses and ccfg.bonuses.bonus_bag_slots) or 0
-    local rig_extra = math.max(0, ((prof.tactical_rig_level or 1) - 1) * 2)
+    local rig_extra = ArmorAndThrowables.hideout_level('tactical_rig', prof.tactical_rig_level).extra_slots
 
     local total = bp.slots + (bp.fort_extra_slots or 0) + char_extra + talent_extra + rig_extra
     pdata.bag_limit = total
@@ -137,8 +138,7 @@ function StashAndLoadout.sell_item(pdata, stash_idx)
         return false
     end
     local item = prof.stash_items[stash_idx]
-    local scav_lv = (prof.talents and prof.talents.scavenger) or 0
-    local price = math.floor((item.value or 200) * (1.0 + scav_lv * 0.05))
+    local price = math.floor((item.value or 200) * (1 + MetaUnlocks.talent_bonus(prof, 'scavenger')))
     table.remove(prof.stash_items, stash_idx)
     prof.cash = (prof.cash or 0) + price
     ArchiveSystem.save_profile(pdata.player, prof)

@@ -71,6 +71,41 @@ LootAndContracts.ZONE_LOOT_TABLES = {
     },
 }
 
+-- 主题容器：在风险层出货表上再乘一遍倾向，外加本主题特有的附带物
+--   weapon / fort / armor / goods   主掉落四大类的权重倍率
+--   ammo / throwable / attachment / gadget / red   对应掉落的倍率
+--   extras   附带物资千分比，每箱最多出一件
+LootAndContracts.THEMES = {
+    housing  = { name = '民居储物柜', weapon = 0.8, fort = 0.8, armor = 0.6, goods = 1.4, ammo = 0.8,
+        extras = { { 'bandage', 380 }, { 'armor_plate', 60 }, { 'repair_kit', 60 } } },
+    shops    = { name = '商铺货柜',   weapon = 0.9, fort = 0.9, armor = 0.8, goods = 1.3, ammo = 1.0,
+        extras = { { 'bandage', 250 }, { 'medkit', 80 }, { 'armor_plate', 80 }, { 'repair_kit', 60 } } },
+    hospital = { name = '医疗冷链箱', weapon = 0.4, fort = 0.6, armor = 0.5, goods = 1.6, ammo = 0.6,
+        extras = { { 'medkit', 650 }, { 'bandage', 250 } } },
+    precinct = { name = '警用军械柜', weapon = 1.7, fort = 0.7, armor = 1.8, goods = 0.4, ammo = 1.5,
+        throwable = 1.4, attachment = 1.8, extras = { { 'armor_plate', 350 } } },
+    port     = { name = '重工工程箱', weapon = 0.6, fort = 1.9, armor = 0.7, goods = 0.8, ammo = 1.0,
+        extras = { { 'repair_kit', 380 }, { 'bandage', 80 } } },
+    rail     = { name = '轨道检修箱', weapon = 0.8, fort = 1.6, armor = 0.8, goods = 0.9, ammo = 1.1,
+        extras = { { 'repair_kit', 300 }, { 'armor_plate', 100 } } },
+    lab      = { name = '高密实验箱', weapon = 1.0, fort = 0.8, armor = 1.0, goods = 1.6, ammo = 0.9,
+        gadget = 1.7, red = 1.5, extras = { { 'medkit', 250 }, { 'armor_plate', 200 } } },
+}
+
+-- 出货通用规则
+LootAndContracts.RULES = {
+    ammo_weights = {
+        { 'pistol_smg', 30 }, { 'rifle_556', 28 }, { 'rifle_762', 20 }, { 'shotgun_12g', 20 }, { 'sniper_heavy', 12 },
+    },
+    attachment_chance = 0.20,
+    gadget_chance     = 0.28,
+    high_value        = 8000,  -- 单件估值达到此值算「出货」，重置隐性保底
+    pity_free         = 2,     -- 连续这么多箱没出货之后才开始累计
+    pity_cap          = 8,
+    pity_red          = 0.25,  -- 每多一箱，大红概率 +25%
+    pity_tier         = 0.30,  -- 每多一箱，紫/金枪与高价物权重 +30%
+}
+
 -- 局内可选悬赏合同（全队共享赏金，撑起 20~40 分钟目标感）
 LootAndContracts.CONTRACTS = {
     clear_precinct = {

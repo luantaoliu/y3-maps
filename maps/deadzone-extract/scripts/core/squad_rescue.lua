@@ -14,6 +14,12 @@ local HudBridge     = require(ROOT .. 'scripts.ui.hud_bridge')
 local ArchiveSystem = require(ROOT .. 'scripts.meta.archive_system')
 
 local WeaponSystem = require(ROOT .. 'scripts.core.weapon_system')
+local Tuning       = require(ROOT .. 'scripts.core.tuning')
+local Channel      = require(ROOT .. 'scripts.core.channel')
+local Soundscape   = require(ROOT .. 'scripts.core.soundscape')
+local FxManager    = require(ROOT .. 'scripts.core.fx_manager')
+local Seeds        = require(ROOT .. 'scripts.core.seeds')
+
 local SquadRescue = {}
 
 ---检查整局是否结束（所有玩家都已撤离或彻底阵亡）
@@ -38,6 +44,10 @@ function SquadRescue.check_match_end()
             and string.format('|cFF4ADE80【行动结束】共 %d 名幸存者成功撤离！|r', extracted_cnt)
             or '|cFFEF4444【全队阵亡】本次行动失败，安全箱物资已自动结算至营地仓库。|r'
         )
+        HudBridge.broadcast(string.format('%s · %s。整备期输入 -seed %d 可重玩这座城市。',
+            State.current_map_cfg.name, Seeds.label(), Seeds.terrain))
+        Soundscape.reset()
+        FxManager.stop_all_loops()
         y3.ltimer.wait(4.0, function()
             for _, pdata in y3.util.sortPairs(State.players) do
                 if pdata.player then
@@ -69,27 +79,23 @@ end
 ---@param rescuer table
 ---@return boolean
 function SquadRescue.try_revive_nearby(rescuer)
-    if not rescuer.alive or rescuer.downed or rescuer.extracted then
+    if not State.ready(rescuer) or Channel.is_busy(rescuer) then
         return false
     end
     local rpt = rescuer.hero:get_point()
     for _, ally in y3.util.sortPairs(State.players) do
         if ally.player_id ~= rescuer.player_id and ally.alive and ally.downed and ally.hero then
             if ally.hero:get_point():get_distance_with(rpt) <= GameBalance.PLAYER.revive_range then
-                local now = y3.game.current_game_run_time()
-                local speed_mult = (rescuer.perk_mods and rescuer.perk_mods.revive_speed_mult) or 1.0
-                local class_rev  = (rescuer.class_cfg and rescuer.class_cfg.revive_mult) or 1.0
-                local rev_dur = GameBalance.PLAYER.revive_duration * speed_mult * class_rev
-                rescuer.busy_until  = now + rev_dur
-                rescuer.busy_action = 'revive'
+                local class_rev = (rescuer.class_cfg and rescuer.class_cfg.revive_mult) or 1.0
+                local rev_dur = GameBalance.PLAYER.revive_duration
+                    * Tuning.final(rescuer, 'interact', rescuer.perk_mods.revive_speed_mult * class_rev)
                 rescuer.hero:stop()
                 HudBridge.broadcast(string.format(
                     '|cFF38BDF8%s 正在急救 %s（%.1f 秒，请其他队友架枪掩护）！|r',
                     rescuer.player:get_name(), ally.player:get_name(), rev_dur
                 ))
-                y3.ltimer.wait(rev_dur, function()
-                    if not State.ready(rescuer) or not ally.alive or not ally.downed
-                        or rescuer.hero:get_point():get_distance_with(ally.hero:get_point()) > GameBalance.PLAYER.revive_range then
+                Channel.start(rescuer, 'revive', rev_dur, function(completed)
+                    if not completed then
                         return
                     end
                     ally.downed = false
@@ -99,6 +105,9 @@ function SquadRescue.try_revive_nearby(rescuer)
                     WeaponSystem.refresh_speed(ally)
                     HudBridge.play_sfx_2d('revive_done', ally.player)
                     HudBridge.broadcast(string.format('|cFF4ADE80%s 成功拉起了 %s！|r', HudBridge.display_name(rescuer), HudBridge.display_name(ally)))
+                end, function()
+                    return ally.alive and ally.downed
+                        and rescuer.hero:get_point():get_distance_with(ally.hero:get_point()) <= GameBalance.PLAYER.revive_range
                 end)
                 return true
             end
@@ -130,8 +139,9 @@ function SquadRescue.start()
                 return
             end
             pdata.downed      = true
-            pdata.busy_action, pdata.busy_until = nil, 0
+            Channel.cancel(pdata)
             pdata.downed_left = GameBalance.PLAYER.downed_bleed_seconds
+            pdata.downed_for  = 0
             u:set_hp(1)
             u:set_attr('移动速度', GameBalance.PLAYER.downed_move_speed) -- 倒地极慢爬行
             HudBridge.spawn_vfx('downed_marker', u, { time = GameBalance.PLAYER.downed_bleed_seconds })
@@ -140,11 +150,18 @@ function SquadRescue.start()
                 '|cFFFF5252%s 重伤倒地！剩余流血 %d 秒，快靠近按 F 急救！|r',
                 HudBridge.display_name(pdata), GameBalance.PLAYER.downed_bleed_seconds
             ))
-        elseif State.human_count == 1 and not pdata.solo_rescue_used
-            and pdata.downed_left > GameBalance.PLAYER.downed_bleed_seconds - 5 then
-            u:set_hp(1)
         else
-            confirm_player_death(pdata)
+            -- 倒地后再挨打只会加快流血，给队友留出救援时间
+            local now = y3.game.current_game_run_time()
+            if now >= (pdata.downed_hit_at or 0) then
+                pdata.downed_hit_at = now + 1
+                pdata.downed_left = pdata.downed_left - GameBalance.PLAYER.downed_hit_penalty
+            end
+            if pdata.downed_left > 0 then
+                u:set_hp(1)
+            else
+                confirm_player_death(pdata)
+            end
         end
     end)
 
@@ -155,8 +172,9 @@ function SquadRescue.start()
         for _, pdata in y3.util.sortPairs(State.players) do
             if pdata.alive and pdata.downed then
                 pdata.downed_left = pdata.downed_left - 1
+                pdata.downed_for = pdata.downed_for + 1
                 if State.human_count == 1 and not pdata.solo_rescue_used
-                    and pdata.downed_left == GameBalance.PLAYER.downed_bleed_seconds - 5 then
+                    and pdata.downed_for >= GameBalance.PLAYER.solo_rescue_sec then
                     for i,item in ipairs(pdata.bag) do
                         if item.id == 'bandage' and item.owner_pid == pdata.player_id then
                             table.remove(pdata.bag,i)

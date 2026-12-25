@@ -1,18 +1,18 @@
 --[[
-    自选撤离点 · 布防死守尸潮 · 直升机/装甲列车登机撤离系统（Extraction System v1.4）
+    自选撤离点：呼救 → 布防 → 守尸潮 → 登机
     ================================================================
-    v1.4 核心升级：
-    1. 支持 3 张战区独立撤离点坐标（EditorIDs.get_point）。
-    2. 接入 N1~N5 难度布防时间阶梯（prep_bonus_sec）与平台【幽蓝战术信号弹】外观。
-    3. 进入守点阶段自动切换高燃撤离 BGM（bgm_extraction）。
+    撤离点位置来自本局城市的地标；布防时间受城市难度影响，
+    本城特有的怪（wave_extra）按波次追加进尸潮。
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
-local EditorIDs          = require(ROOT .. 'configs.editor_ids')
 local MapZones           = require(ROOT .. 'configs.map_zones')
 local MapsRoster         = require(ROOT .. 'configs.maps_roster')
 local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
 local State              = require(ROOT .. 'scripts.core.state')
+local Assets             = require(ROOT .. 'scripts.core.assets')
+local City               = require(ROOT .. 'scripts.core.city')
+local Soundscape         = require(ROOT .. 'scripts.core.soundscape')
 local HudBridge          = require(ROOT .. 'scripts.ui.hud_bridge')
 local NoiseSystem        = require(ROOT .. 'scripts.core.noise_system')
 local Balance            = require(ROOT .. 'configs.game_balance')
@@ -24,6 +24,31 @@ local ExtractionSystem = {}
 
 ExtractionSystem.on_check_match_end = nil
 
+local VEHICLES = {
+    helicopter = { unit = 'rescue_heli', sfx = 'heli_approach',
+        arrive = '|cFF4ADE80【武装直升机已落地】%d 秒内全员进入撤离圈登机！|r' },
+    armored_train = { unit = 'armored_train', sfx = 'train_horn',
+        arrive = '|cFF4ADE80【装甲列车进站】车门已打开，%d 秒内全员进入车厢！|r' },
+}
+
+---某一波的实际构成：撤离点基础 + 本城特有怪 + 词缀
+---@param ecfg table
+---@param index integer
+---@return table<string, integer>
+function ExtractionSystem.wave_counts(ecfg, index)
+    local counts = {}
+    for ztype, n in y3.util.sortPairs(ecfg.waves[index].counts) do
+        counts[ztype] = n
+    end
+    for ztype, per_wave in y3.util.sortPairs(State.current_map_cfg.wave_extra) do
+        counts[ztype] = (counts[ztype] or 0) + (per_wave[index] or 0)
+    end
+    if index == #ecfg.waves then
+        counts.tyrant = (counts.tyrant or 0) + State.mutator_sum('extra_final_tyrant')
+    end
+    return counts
+end
+
 ---查找距离玩家最近的本战区开放撤离点编号
 ---@param point Point
 ---@return integer? point_id, number dist
@@ -31,10 +56,8 @@ function ExtractionSystem.find_nearest_point(point)
     local best_id = nil
     local best_dist = 999999
     for id, ecfg in ipairs(MapZones.EXTRACTION_POINTS) do
-        local pos = EditorIDs.get_point(ecfg.point_key, State.current_map_id)
-        if pos and MapsRoster.is_extraction_enabled(State.current_map_cfg, id) then
-            local pt = y3.point.create(pos.x, pos.y, pos.z or 0)
-            local d = point:get_distance_with(pt)
+        if MapsRoster.is_extraction_enabled(State.current_map_cfg, id) then
+            local d = point:get_distance_with(City.landmark_point(ecfg.point_key))
             if d < best_dist then
                 best_dist = d
                 best_id = id
@@ -57,16 +80,16 @@ function ExtractionSystem.call_extraction(pdata, point_id, ignore_distance)
         return false
     end
 
-    local map_cfg = State.current_map_cfg or MapsRoster.get(1)
-    if State.power_switches_req and State.power_switches_req > 0 and (State.power_switches_on or 0) < State.power_switches_req then
+    local map_cfg = State.current_map_cfg
+    if State.power_switches_on < State.power_switches_req then
         HudBridge.notify(pdata.player, string.format(
             '|cFFFF6B6B地下地铁轨道尚未通电（配电箱进度 %d/%d）！请先拉通配电箱再呼叫装甲列车！|r',
-            State.power_switches_on or 0, State.power_switches_req
+            State.power_switches_on, State.power_switches_req
         ))
         return false
     end
-    if map_cfg.rules and map_cfg.rules.require_power_key and not State.power_unlocked then
-        HudBridge.notify(pdata.player, '|cFFFF6B6B本战区（零号研究所）需要先完成主电源启动/斩首暴君，才能呼叫撤离直升机！|r')
+    if map_cfg.rules.require_power_key and not State.power_unlocked then
+        HudBridge.notify(pdata.player, '|cFFFF6B6B主电源还锁着。先击杀守门暴君拿到密钥，按 M 查看位置。|r')
         return false
     end
 
@@ -90,7 +113,7 @@ function ExtractionSystem.call_extraction(pdata, point_id, ignore_distance)
         return false
     end
 
-    local prep_sec = math.max(25, ecfg.prep_seconds + ((State.difficulty_cfg and State.difficulty_cfg.prep_bonus_sec) or 0))
+    local prep_sec = math.max(25, ecfg.prep_seconds + State.difficulty_cfg.prep_bonus_sec)
     local duration = ecfg.hold_seconds
     for _, member in ipairs(State.get_active_players()) do
         if member.boosters and member.boosters.extraction_turbo then
@@ -103,8 +126,7 @@ function ExtractionSystem.call_extraction(pdata, point_id, ignore_distance)
         return false
     end
     ext.duration = duration
-    local pos = EditorIDs.get_point(ecfg.point_key, State.current_map_id)
-    local center = y3.point.create(pos.x, pos.y, pos.z or 0)
+    local center = City.landmark_point(ecfg.point_key)
 
     ext.active           = true
     ext.point_cfg        = ecfg
@@ -115,10 +137,7 @@ function ExtractionSystem.call_extraction(pdata, point_id, ignore_distance)
     ext.center_point     = center
     Defense.prepare(ext)
 
-    local beacon_key = EditorIDs.units.extract_beacon
-    if beacon_key and beacon_key > 0 then
-        ext.beacon_unit = y3.unit.create_unit(pdata.player, beacon_key, center, 0)
-    end
+    ext.beacon_unit = Assets.create_unit(pdata.player, 'extract_beacon', center, 0)
     local flare_vfx = PlatformStore.has_sku(pdata.player, 'skin_blackhawk_flare') and 'vfx_flare_blue' or 'flare_red_smoke'
     HudBridge.play_sfx_3d('flare_launch', center, true)
     HudBridge.spawn_vfx(flare_vfx, center, { scale = 1.8, time = prep_sec + duration })
@@ -144,8 +163,7 @@ local function check_boarding_players()
         return
     end
 
-    local map_cfg = State.current_map_cfg or MapsRoster.get(1)
-    if map_cfg.rules and map_cfg.rules.disable_early_solo then
+    if State.current_map_cfg.rules.disable_early_solo then
         local active = State.get_active_players()
         for _, pdata in ipairs(active) do
             if pdata.downed or pdata.hero:get_point():get_distance_with(center) > ecfg.boarding_radius then
@@ -215,7 +233,7 @@ function ExtractionSystem.start()
                 ext.stage_left_sec = ext.duration
                 ext.hold_elapsed_sec = 0
                 HudBridge.play_sfx_2d('night_siren', nil)
-                HudBridge.set_bgm('bgm_extraction')
+                Soundscape.hold('extraction')
                 HudBridge.broadcast(string.format(
                     '|cFFEF4444【尸潮来袭！】死守阵地 %d 秒%s，撑到武装直升机进场！|r',
                     ext.stage_left_sec, has_turbo and '（高频信标已加速）' or ''
@@ -228,12 +246,7 @@ function ExtractionSystem.start()
             for wave_idx, wave in ipairs(ecfg.waves) do
                 if not ext.spawned_waves[wave_idx] and ext.hold_elapsed_sec >= wave.at_sec then
                     ext.spawned_waves[wave_idx] = true
-                    local counts = {}
-                    for k, v in y3.util.sortPairs(wave.counts) do counts[k] = v end
-                    -- 【重装暴君】词缀：撤离终波额外增派 1 只暴君！
-                    if wave_idx == #ecfg.waves and State.active_mutators and State.active_mutators.tyrant_vanguard then
-                        counts.tyrant = (counts.tyrant or 0) + 1
-                    end
+                    local counts = ExtractionSystem.wave_counts(ecfg, wave_idx)
                     HudBridge.broadcast(string.format(
                         '|cFFFF6B6B【撤离尸潮第 %d/%d 波】大量丧尸正在逼近防线！|r',
                         wave_idx, #ecfg.waves
@@ -246,20 +259,11 @@ function ExtractionSystem.start()
             if ext.stage_left_sec <= 0 then
                 ext.stage = 'boarding'
                 ext.stage_left_sec = ecfg.boarding_window
-                local mcfg = State.current_map_cfg or MapsRoster.get(1)
-                local is_train = mcfg.rules and mcfg.rules.extract_vehicle == 'armored_train'
-                HudBridge.play_sfx_3d(is_train and 'train_horn' or 'heli_approach', ext.center_point, true)
+                local vehicle = VEHICLES[State.current_map_cfg.rules.extract_vehicle]
+                HudBridge.play_sfx_3d(vehicle.sfx, ext.center_point, true)
                 HudBridge.spawn_vfx('heli_landing_dust', ext.center_point, { scale = 2.0, time = 4.0 })
-                local veh_key = is_train and EditorIDs.units.armored_train or EditorIDs.units.rescue_heli
-                if veh_key and veh_key > 0 then
-                    ext.heli_unit = y3.unit.create_unit(y3.player.get_by_id(1), veh_key, ext.center_point, 0)
-                end
-                HudBridge.broadcast(string.format(
-                    is_train
-                        and '|cFF4ADE80【重装甲撤离列车鸣笛进站！】车门已打开，%d 秒内全员冲进车厢带货撤离！|r'
-                        or  '|cFF4ADE80【武装直升机已落地！】快放弃炮台，%d 秒内全员冲进撤离圈登机！|r',
-                    ecfg.boarding_window
-                ))
+                ext.heli_unit = Assets.create_unit(y3.player.get_by_id(1), vehicle.unit, ext.center_point, 0)
+                HudBridge.broadcast(string.format(vehicle.arrive, ecfg.boarding_window))
             end
 
         elseif ext.stage == 'boarding' then
@@ -273,6 +277,7 @@ function ExtractionSystem.start()
                 end
                 ext.active = false
                 ext.stage = 'idle'
+                Soundscape.release('extraction')
                 HudBridge.broadcast('|cFFFF9800救援载具已离场！未登机队员请立即重整并再次呼叫撤离！|r')
             end
         end

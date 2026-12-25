@@ -12,6 +12,7 @@ local PlatformStoreCfg = require(ROOT .. 'configs.platform_store')
 local LootAndContracts = require(ROOT .. 'configs.loot_and_contracts')
 local Fortifications   = require(ROOT .. 'configs.fortifications')
 local State            = require(ROOT .. 'scripts.core.state')
+local Tuning           = require(ROOT .. 'scripts.core.tuning')
 local HudBridge        = require(ROOT .. 'scripts.ui.hud_bridge')
 
 local PlatformStore = {}
@@ -68,6 +69,21 @@ function PlatformStore.has_sku(player, sku_id)
         end
         return false, 0
     end
+end
+
+---已拥有的商品里某项特权的数值，没有则返回 default
+---@param player Player
+---@param field string 商品配置里的字段，如 repair_bonus / squad_search_mult
+---@param default number
+---@return number
+function PlatformStore.perk(player, field, default)
+    for _, sku_id in ipairs(PlatformStoreCfg.SKU_ORDER) do
+        local value = PlatformStoreCfg.SKUS[sku_id][field]
+        if value and PlatformStore.has_sku(player, sku_id) then
+            return value
+        end
+    end
+    return default
 end
 
 ---计算玩家当前营地实物仓库上限（基础 60 格 + 仓储中心 +15 + 月卡 +30 + 扩容卡 +60 = 最高 165 格！）
@@ -242,6 +258,14 @@ function PlatformStore.apply_player_perks(pdata)
     local prof = pdata.profile or {}
     pdata.applied_skus = pdata.applied_skus or {}
 
+    -- 0. 手感模块：开火循环里会频繁查询，先查好存着
+    pdata.owned_modules = {}
+    for _, sku_id in ipairs(PlatformStoreCfg.SKU_ORDER) do
+        if PlatformStoreCfg.SKUS[sku_id].module and PlatformStore.has_sku(player, sku_id) then
+            pdata.owned_modules[sku_id] = true
+        end
+    end
+
     -- 1. 新兵特勤首充包
     if PlatformStore.has_sku(player, 'starter_pack') then
         if not prof.claimed_starter_pack then
@@ -257,14 +281,14 @@ function PlatformStore.apply_player_perks(pdata)
         end
         if not pdata.applied_skus.starter_pack then
             pdata.applied_skus.starter_pack = true
-            pdata.safe_limit = (pdata.safe_limit or 2) + 1
+            pdata.safe_limit = (pdata.safe_limit or 2) + PlatformStoreCfg.SKUS.starter_pack.safe_slots_add
         end
     end
 
     -- 2. 黑边安全箱终极扩容 +2 格
     if PlatformStore.has_sku(player, 'safe_box_plus2') and not pdata.applied_skus.safe_box_plus2 then
         pdata.applied_skus.safe_box_plus2 = true
-        pdata.safe_limit = (pdata.safe_limit or 2) + 2
+        pdata.safe_limit = (pdata.safe_limit or 2) + PlatformStoreCfg.SKUS.safe_box_plus2.safe_slots_add
     end
 
     -- 3. 战地智能军需助手（开局备弹翻倍 + 修墙/修甲效率 +30%）
@@ -272,8 +296,8 @@ function PlatformStore.apply_player_perks(pdata)
         pdata.applied_skus.auto_utility = true
         for aid, acfg in y3.util.sortPairs(LootAndContracts.AMMO) do
             local cur = pdata.ammo[aid] or 0
-            local bonus = math.max(acfg.pack_amount, cur)
-            pdata.ammo[aid] = math.min(acfg.max_carry, cur + bonus)
+            local bonus = math.max(acfg.pack_amount, math.floor(cur * (PlatformStoreCfg.SKUS.auto_utility.starter_ammo_mult - 1)))
+            pdata.ammo[aid] = math.min(math.floor(acfg.max_carry * Tuning.final(pdata, 'ammo_cap')), cur + bonus)
         end
     end
 

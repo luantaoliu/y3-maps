@@ -1,12 +1,11 @@
 --[[
-    热门 RPG/KK 平台留存模式体系配置（Game Modes, N1~N5, Mutators, Roguelite Perks & Map Level）
-    ========================================================================================
-    核心思路：底层 100% 沿用《死城撤离》的枪械分级、声音引怪、工事炮台与搜打撤玩法，
-    外层套上 KK 平台爆款图经过验证的 4 套高留存框架：
-      1) 3 大玩法模式：标准搜打撤 / 无尽阵地死守（每5波可选择撤离带货或继续贪）/ 极限快撤
-      2) N1~N5 难度阶梯 + 随机战区词缀（首通奖励 + 高难大红加成）
-      3) 局内“三选一”战术强化卡（完成悬赏/抢空投/清波触发，构筑每局不同流派）
-      4) 地图经验等级系统（即使团灭也有经验成长，防挫败流失）
+    玩法模式、战区词缀、战术强化卡与地图等级
+    ================================================================
+    难度不在这里：一座城市一个固定难度，见 configs/maps_roster.lua 的 difficulty。
+      1) 玩法模式：标准搜打撤 / 极限快撤 / 无尽阵地死守
+      2) 战区词缀：每座城市从自己的词缀池里抽，字段由 State.mutator_mult / mutator_sum 汇总
+      3) 局内“三选一”战术强化卡
+      4) 地图经验等级（团灭也有成长）
 ]]
 
 local ModesAndPerks = {}
@@ -48,94 +47,7 @@ ModesAndPerks.MODES = {
 }
 
 -- ============================================================================
--- 2. N1 ~ N5 难度阶梯（KK 平台 RPG 标配长线挑战）
--- ============================================================================
-ModesAndPerks.DIFFICULTIES = {
-    [1] = {
-        level            = 1,
-        code             = 'N1',
-        name             = 'N1 · 隔离新兵',
-        zombie_hp_mult   = 0.85,
-        zombie_dmg_mult  = 0.85,
-        loot_mult        = 0.90,
-        red_mult         = 0.85,
-        exp_mult         = 1.0,
-        mutator_count    = 0,
-        prep_bonus_sec   = 10,   -- 新手布防时间 +10 秒
-        special_cd_mult  = 1.20, -- 特感技能冷却放宽 20%
-        heat_decay_mult  = 1.15,
-        early_night_sec  = 0,
-        first_clear_cash = 3000,
-    },
-    [2] = {
-        level            = 2,
-        code             = 'N2',
-        name             = 'N2 · 生存老兵（标准推荐）',
-        zombie_hp_mult   = 1.00,
-        zombie_dmg_mult  = 1.00,
-        loot_mult        = 1.00,
-        red_mult         = 1.00,
-        exp_mult         = 1.25,
-        mutator_count    = 0,
-        prep_bonus_sec   = 0,
-        special_cd_mult  = 1.00,
-        heat_decay_mult  = 1.00,
-        early_night_sec  = 0,
-        first_clear_cash = 6000,
-    },
-    [3] = {
-        level            = 3,
-        code             = 'N3',
-        name             = 'N3 · 特战精英（+1 随机词缀）',
-        zombie_hp_mult   = 1.20,
-        zombie_dmg_mult  = 1.15,
-        loot_mult        = 1.25,
-        red_mult         = 1.30,
-        exp_mult         = 1.60,
-        mutator_count    = 1,
-        prep_bonus_sec   = 0,
-        special_cd_mult  = 0.88, -- 特感技能更频繁
-        heat_decay_mult  = 0.90,
-        early_night_sec  = 0,
-        first_clear_cash = 12000,
-    },
-    [4] = {
-        level            = 4,
-        code             = 'N4',
-        name             = 'N4 · 血月噩梦（+2 随机词缀）',
-        zombie_hp_mult   = 1.45,
-        zombie_dmg_mult  = 1.30,
-        loot_mult        = 1.55,
-        red_mult         = 1.70,
-        exp_mult         = 2.10,
-        mutator_count    = 2,
-        prep_bonus_sec   = -5,
-        special_cd_mult  = 0.80,
-        heat_decay_mult  = 0.75, -- 警戒度消退变慢 25%
-        early_night_sec  = 60,
-        first_clear_cash = 24000,
-    },
-    [5] = {
-        level            = 5,
-        code             = 'N5',
-        name             = 'N5 · 死城炼狱（+2 高危词缀·冲榜专用）',
-        zombie_hp_mult   = 1.75,
-        zombie_dmg_mult  = 1.50,
-        loot_mult        = 2.00,
-        red_mult         = 2.30,
-        exp_mult         = 2.80,
-        mutator_count    = 2,
-        prep_bonus_sec   = -10,
-        special_cd_mult  = 0.72,
-        heat_decay_mult  = 0.65,
-        early_night_sec  = 180,  -- 炼狱提前 3 分钟入夜！
-        clear_title      = '【炼狱征服者】',
-        first_clear_cash = 50000,
-    },
-}
-
--- ============================================================================
--- 3. 随机战区变异词缀（8 个写实词缀，N3+ 自动抽取，每局新鲜感拉满）
+-- 2. 随机战区词缀
 -- ============================================================================
 ModesAndPerks.MUTATORS = {
     blood_moon = {
@@ -156,8 +68,8 @@ ModesAndPerks.MUTATORS = {
         id = 'arms_smuggling',
         name = '【军火走私】',
         desc = '本局额外多触发 1 次军用空投，但每次空投必带 1 只暴君护卫！',
-        extra_airdrop = true,
-        airdrop_boss = true,
+        extra_airdrop = 1,
+        airdrop_boss = 1,
     },
     storm_blackout = {
         id = 'storm_blackout',
@@ -171,7 +83,7 @@ ModesAndPerks.MUTATORS = {
         id = 'shadow_hunters',
         name = '【猎手暗影】',
         desc = '猎手与疾跑丧尸数量 +40%，冲锋/霰弹伤害 +15%，物资估值 +20%。',
-        agile_count_mult = 1.40,
+        count_mult = { hunter = 1.40, runner = 1.40 },
         cqb_dmg_mult = 1.15,
         loot_bonus = 1.20,
     },
@@ -186,8 +98,8 @@ ModesAndPerks.MUTATORS = {
     toxic_boomers = {
         id = 'toxic_boomers',
         name = '【生化自爆】',
-        desc = '自爆胖子爆炸后遗留 5 秒剧毒血池，全队撤离倍率额外 +0.25！',
-        boomer_toxic_pool = true,
+        desc = '自爆胖子爆炸后遗留一滩强酸，全队撤离倍率额外 +0.25！',
+        burst_swap = { boomer_blast = 'toxic_boomer_blast' },
         extract_mult_add = 0.25,
     },
     tyrant_vanguard = {
@@ -195,7 +107,7 @@ ModesAndPerks.MUTATORS = {
         name = '【重装暴君】',
         desc = '撤离终波额外增派 1 只暴君，但击杀任意暴君必爆高阶装备或大红！',
         extra_final_tyrant = 1,
-        boss_bonus_loot = true,
+        boss_bounty = 1,
     },
 }
 

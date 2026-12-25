@@ -1,4 +1,4 @@
--- 队伍共享事件，奖励由开启者领取。坐标在地形落地后按可行走区域校正。
+-- 远征事件与营地基建。奖励由开启者领取。
 return {
     cargo = {
         gold = { name = '军用黄金箱', value = 80000, hint = '移动速度降低15%' },
@@ -6,19 +6,16 @@ return {
         recorder = { name = '绝密飞行记录仪', value = 180000, hint = '阵亡丢失' },
         sample = { name = '核心实验样本', value = 300000, hint = '仅4号停机坪兑现' },
     },
+    -- landmark 指向 configs/city_blocks.lua 的地标，每局由城市种子决定落在哪
     sites = {
-        { name = '坠毁直升机', x = 2100, y = 1900, cargo = 'recorder', seconds = 25 },
-        { name = '运钞车', x = -1300, y = 300, cargo = 'gold', seconds = 15 },
-        { name = '感染巢穴', x = 1400, y = -700, cargo = 'virus', seconds = 20 },
-        { name = '隔离冷库', x = 2900, y = 3200, cargo = 'sample', seconds = 35 },
-        { name = '幸存者车队', x = -1900, y = -1600, seconds = 18, rescue = true },
-        { name = '地下黑市', x = 600, y = 900, price = 1500 },
+        { name = '坠毁直升机', landmark = 'site_1', cargo = 'recorder', seconds = 25 },
+        { name = '运钞车',     landmark = 'site_2', cargo = 'gold', seconds = 15 },
+        { name = '感染巢穴',   landmark = 'site_3', cargo = 'virus', seconds = 20, clears_nest = true },
+        { name = '隔离冷库',   landmark = 'site_4', cargo = 'sample', seconds = 35 },
+        { name = '幸存者车队', landmark = 'site_5', seconds = 18 },
+        { name = '地下黑市',   landmark = 'site_6', price = 1500, goods = { 'turret_mg', 'turret_shotgun' } },
     },
-    -- 同一事件在港口和研究所的落点
-    positions = {
-        [2] = {{1700,700},{-900,200},{2200,2600},{3200,3200},{-1100,-1700},{800,-1000}},
-        [3] = {{2500,2500},{4000,2900},{3100,4400},{3000,3300},{4200,4000},{2200,3700}},
-    },
+    open_times = { standard = { 180, 480, 720 }, blitz = { 90, 240, 420 } },
     materials = { '废铁', '电子元件', '抗生素' },
     buildings = {
         { id = 'armory', name = '武器库', mat = 1, effect = '开局增加一包手枪弹和步枪弹' },

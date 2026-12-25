@@ -1,26 +1,28 @@
 #!/usr/bin/env python3
 """
-《死城撤离》Y3 工程健康与 API 安全一键审计工具
+《死城撤离》Y3 工程静态审计
 =======================================================================
-以后每次改完配置表或业务 Lua 脚本，运行本脚本即可在 Mac 本地立刻捕获：
-  1. Lua 括号 / 块结构（function/if/for/while vs end）语法错误
-  2. require(ROOT .. '...') 模块路径缺失
-  3. Y3 官方 api-safety.mdc 禁令（禁止 GameAPI/is_dead/get_local/错误事件名/平台禁用函数）
-  4. 同步脚本中误用非确定性 pairs()（要求用 y3.util.sortPairs 或 ipairs）
-  5. editor_ids.lua 全表键名引用一致性（单位/投射物/音效/特效/坐标）
-  6. 5 色 20 把现实枪械严格无重叠 Sustained DPS 阶梯检查
+改完配置或脚本后先跑一遍，几秒内给出：
+  1. 括号与代码块配对；require 目标是否存在（含 shared/）
+  2. Y3 官方 api-safety.mdc 禁令；调用的 y3.* 接口和对象方法在 y3-lualib 里是否真的存在
+  3. 多人同步：游戏脚本里不允许裸 pairs()
+  4. 素材解耦：除 scripts/core/assets.lua 外不得直接取资源编号；代码里写的音效、特效键必须登记
+  5. 数据驱动：脚本不得按具体物件、介质、状态、怪物 ID 写分支
+  6. 26 把枪五档持续 DPS 不重叠
+  7. 配置字段必须有代码读取，防止规则写进了表里却没接线
+  8. 配置交叉引用（需要 lupa，没装会提示并跳过，单测里也会跑）
 
 用法：
   python3 maps/deadzone-extract/tools/audit_project.py
 """
 
-import glob
-import os
 import re
 import sys
+from pathlib import Path
 
-BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REPO_ROOT = os.path.dirname(os.path.dirname(BASE))
+BASE = Path(__file__).resolve().parents[1]
+REPO_ROOT = BASE.parents[1]
+LUALIB = REPO_ROOT / "engine" / "y3-lualib"
 
 FORBIDDEN_PATTERNS = [
     (r"\bGameAPI\.", "禁止直接调用底层 GameAPI.*，请统一使用 y3.* 框架接口"),
@@ -43,139 +45,243 @@ FORBIDDEN_PATTERNS = [
     (r"\b(dofile|loadfile|os\.execute|io\.popen)\s*\(", "Y3 平台运行环境禁用该标准库函数"),
 ]
 
+# 编辑器里的非表现类编号（碰撞、玩家槽、存档槽、界面路径）允许直接读取
+DIRECT_ID_SECTIONS = {"terrain", "players", "save_slots", "ui"}
+# 只给人看、或由编辑器物编承担的字段，不要求脚本读取
+DESCRIPTIVE_FIELDS = {
+    "attack_range",    # 感染者普攻距离，在物编里设置，这里是推荐值
+    "value_per_pack",  # 弹药参考价
+    "subtitle", "code", "bonus_desc", "color_hex", "unlock_hint",
+    "daily_free_insure", "grant_squad_ammo_box",  # 商品特权说明，由 scripts/meta/platform_store.lua 按商品 ID 发放
+}
+STRING_METHODS = {"match", "gmatch", "gsub", "sub", "find", "format", "rep", "lower", "upper", "byte", "len"}
 
-def strip_comments_and_strings(code: str) -> str:
-    code = re.sub(r"--\[\[.*?\]\]", "", code, flags=re.S)
-    code = re.sub(r"--[^\n]*", "", code)
-    code = re.sub(r"'([^'\\]|\\.)*'", "''", code)
-    code = re.sub(r'"([^"\\]|\\.)*"', '""', code)
-    return code
+
+LEXEMES = re.compile(r"""(--\[\[.*?\]\]|--[^\n]*)|('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")""", re.S)
+
+
+def strip_comments(code: str) -> str:
+    """去掉注释，字符串里的 -- 原样保留。"""
+    return LEXEMES.sub(lambda m: m.group(2) or "", code)
+
+
+def strip_strings(code: str) -> str:
+    return LEXEMES.sub("''", code)
+
+
+class Source:
+    def __init__(self, path: Path):
+        self.path = path
+        self.rel = path.relative_to(REPO_ROOT).as_posix()
+        self.raw = path.read_text(encoding="utf-8")
+        self.code = strip_comments(self.raw)
+        self.bare = strip_strings(self.code)
+        self.is_tool = "/tools/" in self.rel
+        self.is_script = "/scripts/" in self.rel or self.rel.startswith("shared/scripts/")
+
+
+def collect_sources():
+    paths = sorted(BASE.rglob("*.lua")) + sorted((REPO_ROOT / "shared").rglob("*.lua"))
+    return [Source(p) for p in paths]
+
+
+def check_structure(src, errors):
+    stack, partner = [], {")": "(", "]": "[", "}": "{"}
+    for ch in src.bare:
+        if ch in "([{":
+            stack.append(ch)
+        elif ch in ")]}":
+            if not stack or stack.pop() != partner[ch]:
+                errors.append(f"[SYNTAX] {src.rel}: 多余的 '{ch}'")
+    if stack:
+        errors.append(f"[SYNTAX] {src.rel}: 未闭合的括号 {stack}")
+    words = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", src.bare)
+    depth = sum(w in ("function", "if", "for", "while") for w in words) - words.count("end")
+    standalone_do = len(re.findall(r"^\s*do\s*$", src.bare, re.M)) + len(re.findall(r"^\s*do local\b", src.bare, re.M))
+    if depth + standalone_do != 0:
+        errors.append(f"[BLOCK] {src.rel}: 代码块与 end 数量不匹配（{depth + standalone_do:+d}）")
+
+
+def check_requires(src, errors):
+    roots = (BASE, REPO_ROOT, REPO_ROOT / "shared" / "scripts")
+    for name in re.findall(r"require\s*\(?\s*(?:ROOT\s*\.\.\s*)?'([\w.]+)'", src.code):
+        target = name.replace(".", "/") + ".lua"
+        if not name.endswith(".") and not any((root / target).exists() for root in roots):
+            errors.append(f"[REQUIRE] {src.rel}: 找不到模块 {name}")
+
+
+def check_safety(src, errors):
+    for pattern, reason in FORBIDDEN_PATTERNS:
+        if re.search(pattern, src.code):
+            errors.append(f"[Y3_SAFETY] {src.rel}: {reason}")
+    if src.is_script and re.search(r"(?<![\w.])pairs\s*\(", src.code):
+        errors.append(f"[SYNC] {src.rel}: 发现裸 pairs()，请改用 y3.util.sortPairs() 或 ipairs()")
+
+
+def lualib_names():
+    """y3-lualib 里定义过的所有函数名、方法名，以及 y3.* 的一级模块。"""
+    names, modules = set(), set()
+    for path in LUALIB.rglob("*.lua"):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        names.update(re.findall(r"function\s+[\w.]+[.:](\w+)\s*\(", text))
+        names.update(re.findall(r"^\s*[\w.]+\.(\w+)\s*=", text, re.M))
+        names.update(re.findall(r"@field\s+(\w+)", text))
+        modules.update(re.findall(r"^\s*y3\.(\w+)\s*=", text, re.M))
+    return names, modules
+
+
+def check_api(sources, errors, warnings):
+    if not LUALIB.is_dir():
+        warnings.append("找不到 engine/y3-lualib，跳过接口存在性检查")
+        return
+    names, modules = lualib_names()
+    local = set(STRING_METHODS)
+    for src in sources:
+        if not src.is_tool:
+            local.update(re.findall(r"function\s+[\w.]+[.:](\w+)\s*\(", src.code))
+    for src in sources:
+        if src.is_tool:
+            continue
+        for module, func in sorted(set(re.findall(r"\by3\.(\w+)[.:](\w+)", src.bare))):
+            if module not in modules:
+                errors.append(f"[API] {src.rel}: y3-lualib 没有 y3.{module}")
+            elif module != "const" and func not in names:
+                errors.append(f"[API] {src.rel}: y3-lualib 没有 y3.{module}.{func}")
+        for method in sorted(set(re.findall(r"[\w\])]:(\w+)\s*\(", src.bare))):
+            if method not in names and method not in local:
+                errors.append(f"[API] {src.rel}: y3-lualib 和本工程都没有方法 :{method}()")
+
+
+def table_keys(path: Path, header: str):
+    """顶层配置表里缩进四格的键名。"""
+    text = strip_comments(path.read_text(encoding="utf-8"))
+    match = re.search(rf"{re.escape(header)}\s*=\s*\{{(.*?)\n\}}", text, re.S)
+    if not match:
+        raise SystemExit(f"{path.name} 里找不到 {header}")
+    return set(re.findall(r"^\s{4}(\w+)\s*=", match.group(1), re.M))
+
+
+def check_assets(sources, errors):
+    ids_file = BASE / "configs" / "editor_ids.lua"
+    sfx = table_keys(ids_file, "EditorIDs.sfx")
+    vfx = table_keys(ids_file, "EditorIDs.vfx")
+    for src in sources:
+        if not src.is_script:
+            continue
+        if not src.rel.endswith("scripts/core/assets.lua"):
+            for section in sorted(set(re.findall(r"EditorIDs\.(\w+)", src.bare)) - DIRECT_ID_SECTIONS):
+                errors.append(f"[ASSET] {src.rel}: 直接读取了 EditorIDs.{section}，请改用 Assets")
+        for key in re.findall(r"play_sfx_[23]d\(\s*'(\w+)'", src.code):
+            if key not in sfx:
+                errors.append(f"[ASSET] {src.rel}: 未登记的音效 {key}")
+        for key in re.findall(r"spawn_vfx\(\s*'(\w+)'", src.code):
+            if key not in vfx:
+                errors.append(f"[ASSET] {src.rel}: 未登记的特效 {key}")
+
+
+def check_data_driven(sources, errors):
+    configs = BASE / "configs"
+    ids = set()
+    for name, header in (
+        ("street_props.lua", "StreetProps.LIST"), ("zombies.lua", "Zombies.LIST"),
+        ("world_laws.lua", "WorldLaws.stimuli"), ("world_laws.lua", "WorldLaws.media"),
+        ("world_laws.lua", "WorldLaws.materials"), ("world_laws.lua", "WorldLaws.statuses"),
+        ("world_laws.lua", "WorldLaws.bursts"), ("fortifications.lua", "Fortifications.LIST"),
+        ("weapons.lua", "Weapons.LIST"),
+    ):
+        ids |= table_keys(configs / name, header)
+    for src in sources:
+        if not src.is_script:
+            continue
+        for left, value in sorted(set(re.findall(r"(\w+)\s*[=~]=\s*'(\w+)'", src.code))):
+            # 护甲既是材质名也是物品大类；初始手枪不入库是存档规则。两者都与玩法反应无关
+            if value in ids and (left, value) != ("kind", "armor") and value != "glock19":
+                errors.append(f"[HARDCODE] {src.rel}: 按具体 ID '{value}' 写了分支，请改成配置属性")
+
+
+def check_unread_fields(sources, errors):
+    """配置表里的字段（不含以 ID 为键的条目）至少要在一处脚本或配置函数里被读到。"""
+    reader = "\n".join(s.code for s in sources if s.is_script)
+    tables = [s for s in sources if "configs" in s.path.parts]
+    text = "\n".join(s.code for s in tables)
+    known = set(re.findall(r"[a-z_][a-z0-9_]*", reader)) | set(re.findall(r"\.([a-z_][a-z0-9_]*)", text))
+    # 在别处当条目 ID（值是表的键、或以字符串出现）的名字由查表读取，不算字段
+    known |= set(re.findall(r"([a-z_][a-z0-9_]*)\s*=\s*\{", text)) | set(re.findall(r"'([a-z_0-9]+)'", text))
+    ids = next(s.code for s in tables if s.path.name == "editor_ids.lua")
+    known |= set(re.findall(r"([a-z_][a-z0-9_]*)\s*=", ids))
+    for src in tables:
+        code = src.code
+        for name, line in {m[1]: code.count("\n", 0, m.start()) + 1 for m in re.finditer(
+                r"(?<![\w.])([a-z_][a-z0-9_]*)\s*=\s*(?:-?[\d.]+|true|false|'[^'\n]*')\s*[,}]", code)}.items():
+            if name not in known and name not in DESCRIPTIVE_FIELDS:
+                errors.append(f"{src.rel}:{line} 配置字段 {name} 没有任何代码读取")
+
+
+def check_weapon_ladder(errors):
+    text = (BASE / "configs" / "weapons.lua").read_text(encoding="utf-8")
+    order = ("common", "uncommon", "rare", "epic", "legendary")
+    tiers = {tier: [] for tier in order}
+    for match in re.finditer(r"^\s{4}(\w+)\s*=\s*\{(.*?)^\s{4}\},", text, re.M | re.S):
+        body = match.group(2)
+        rarity = re.search(r"\brarity\s*=\s*'(\w+)'", body)
+        if not rarity:
+            continue
+
+        def num(key, default=0.0):
+            found = re.search(rf"\b{key}\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)", body)
+            return float(found.group(1)) if found else default
+
+        shot = num("damage") * num("pellets", 1) * (1 + num("crit_chance") * (num("crit_mult", 1.5) - 1))
+        magazine = num("mag_size")
+        tiers[rarity.group(1)].append(magazine * shot / (magazine * 60 / num("rpm", 300) + num("reload_time", 2)))
+    ceiling = 0.0
+    for tier in order:
+        if not tiers[tier]:
+            errors.append(f"[BALANCE] 品质 {tier} 没有配置任何枪械")
+            continue
+        if min(tiers[tier]) <= ceiling:
+            errors.append(f"[BALANCE] 品质 {tier} 最低持续 DPS {min(tiers[tier]):.1f} 与上一档最高 {ceiling:.1f} 重叠")
+        ceiling = max(tiers[tier])
+    return sum(len(v) for v in tiers.values())
+
+
+def check_configs(errors, warnings):
+    try:
+        from lupa.lua54 import LuaRuntime
+    except ImportError:
+        warnings.append("未安装 lupa，跳过配置交叉引用检查（uv run --with lupa python tools/audit_project.py）")
+        return 0
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.globals().package.path = f"{BASE.as_posix()}/?.lua;{REPO_ROOT.as_posix()}/?.lua"
+    problems, checked = lua.execute((BASE / "tools" / "config_refs.lua").read_text(encoding="utf-8"))
+    errors.extend(f"[REF] {text}" for text in problems.values())
+    return checked
 
 
 def main():
-    lua_files = sorted(glob.glob(os.path.join(BASE, "**", "*.lua"), recursive=True))
-    shared_files = sorted(glob.glob(os.path.join(REPO_ROOT, "shared", "scripts", "**", "*.lua"), recursive=True))
-    all_files = lua_files + shared_files
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    sources = collect_sources()
+    errors, warnings = [], []
+    for src in sources:
+        check_structure(src, errors)
+        check_requires(src, errors)
+        check_safety(src, errors)
+    check_api(sources, errors, warnings)
+    check_assets(sources, errors)
+    check_data_driven(sources, errors)
+    check_unread_fields(sources, errors)
+    guns = check_weapon_ladder(errors)
+    refs = check_configs(errors, warnings)
 
-    errors = []
-    warnings = []
-
-    for path in all_files:
-        rel = os.path.relpath(path, REPO_ROOT)
-        raw = open(path, encoding="utf-8").read()
-        clean = strip_comments_and_strings(raw)
-
-        # 1. Bracket balance
-        stack = []
-        pairs_map = {")": "(", "]": "[", "}": "{"}
-        for ch in clean:
-            if ch in "([{":
-                stack.append(ch)
-            elif ch in ")]}":
-                if not stack or stack[-1] != pairs_map[ch]:
-                    errors.append(f"[SYNTAX] {rel}: unmatched '{ch}'")
-                else:
-                    stack.pop()
-        if stack:
-            errors.append(f"[SYNTAX] {rel}: unclosed brackets {stack}")
-
-        # 2. Block balance
-        tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", clean)
-        depth = sum(1 for t in tokens if t in ("function", "if", "for", "while")) - sum(1 for t in tokens if t == "end")
-        if depth != 0:
-            errors.append(f"[BLOCK] {rel}: block depth mismatch ({depth})")
-
-        # 3. Module require integrity
-        for m in re.finditer(r"require\s*\(\s*ROOT\s*\.\.\s*'([^']+)'\s*\)", raw):
-            mod_rel = m.group(1).replace(".", "/") + ".lua"
-            if not os.path.exists(os.path.join(BASE, mod_rel)):
-                errors.append(f"[REQUIRE] {rel}: missing target '{mod_rel}'")
-
-        # 4. Y3 api-safety checks (on non-comment code)
-        no_comments = re.sub(r"--\[\[.*?\]\]", "", raw, flags=re.S)
-        no_comments = re.sub(r"--[^\n]*", "", no_comments)
-        for pat, desc in FORBIDDEN_PATTERNS:
-            if re.search(pat, no_comments):
-                errors.append(f"[Y3_SAFETY] {rel}: {desc}")
-
-        # 5. Deterministic iteration check in game scripts
-        if "/scripts/" in path and "shared/scripts/" not in path:
-            if re.search(r"(?<![a-zA-Z0-9_.])pairs\s*\(", no_comments):
-                errors.append(f"[SYNC] {rel}: 发现裸 pairs()，请改用 y3.util.sortPairs() 或 ipairs() 保证多人帧同步")
-
-    # 6. editor_ids.lua cross-reference check
-    eids_txt = open(os.path.join(BASE, "configs", "editor_ids.lua"), encoding="utf-8").read()
-
-    def extract_keys(sec):
-        m = re.search(rf"EditorIDs\.{sec}\s*=\s*\{{(.*?)\n\}}", eids_txt, re.S)
-        return set(re.findall(r"^\s*([a-zA-Z0-9_]+)\s*=", m.group(1), re.M)) if m else set()
-
-    eid_units = extract_keys("units")
-    eid_projs = extract_keys("projectiles")
-    eid_vfx   = extract_keys("vfx")
-    eid_sfx   = extract_keys("sfx")
-    eid_pts   = extract_keys("points")
-
-    for path in lua_files:
-        rel = os.path.relpath(path, REPO_ROOT)
-        txt = open(path, encoding="utf-8").read()
-        for m in re.finditer(r"EditorIDs\.units\.([a-z0-9_]+)", txt):
-            if m.group(1) not in eid_units:
-                errors.append(f"[EID_UNIT] {rel}: unknown units.{m.group(1)}")
-        for m in re.finditer(r"(?:play_sfx_(?:2d|3d)|play_(?:2d|3d)|set_bgm)\('([^']+)'", txt):
-            if m.group(1) not in eid_sfx:
-                errors.append(f"[EID_SFX] {rel}: unknown sfx/bgm '{m.group(1)}'")
-        for m in re.finditer(r"spawn_vfx\('([^']+)'", txt):
-            if m.group(1) not in eid_vfx:
-                errors.append(f"[EID_VFX] {rel}: unknown vfx '{m.group(1)}'")
-        if path.endswith("configs/weapons.lua"):
-            for m in re.finditer(r"projectile_key\s*=\s*'([^']+)'", txt):
-                if m.group(1) not in eid_projs:
-                    errors.append(f"[EID_PROJ] {rel}: unknown projectile '{m.group(1)}'")
-        if path.endswith("configs/map_zones.lua"):
-            for m in re.finditer(r"point_key\s*=\s*'([^']+)'", txt):
-                if m.group(1) not in eid_pts:
-                    errors.append(f"[EID_PT] {rel}: unknown point '{m.group(1)}'")
-
-    # 7. Strict 5-tier non-overlapping weapon DPS ladder check
-    w_txt = open(os.path.join(BASE, "configs", "weapons.lua"), encoding="utf-8").read()
-    tiers = {"common": [], "uncommon": [], "rare": [], "epic": [], "legendary": []}
-    for m in re.finditer(r"^\s{4}([a-z0-9_]+)\s*=\s*\{(.*?)^\s{4}\},", w_txt, re.M | re.S):
-        wid, body = m.group(1), m.group(2)
-        if wid in tiers:
-            continue
-        def gn(k, d=0.0):
-            mm = re.search(rf"\b{k}\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)", body)
-            return float(mm.group(1)) if mm else d
-        rm = re.search(r"\brarity\s*=\s*'([^']+)'", body)
-        if not rm:
-            continue
-        iv = 60.0 / gn("rpm", 300)
-        shot = gn("damage") * gn("pellets", 1) * (1.0 + gn("crit_chance") * (gn("crit_mult", 1.5) - 1.0))
-        sust = (gn("mag_size") * shot) / (gn("mag_size") * iv + gn("reload_time", 2.0))
-        tiers[rm.group(1)].append((wid, sust))
-
-    prev_max = 0.0
-    for t in ("common", "uncommon", "rare", "epic", "legendary"):
-        vals = [v for _, v in tiers[t]]
-        if not vals:
-            errors.append(f"[BALANCE] 品质 {t} 没有配置任何枪械")
-            continue
-        if min(vals) <= prev_max:
-            errors.append(f"[BALANCE] 品质 {t} 最低持续 DPS ({min(vals):.1f}) 与上一档最高 ({prev_max:.1f}) 重叠")
-        prev_max = max(vals)
-
-    print(f"已全面审计 {len(all_files)} 个 Lua 文件（含 shared/scripts/ 公共库）")
-    print(f"已校验 26 把独立枪械（含图2/图3专属重器）5 色无重叠 DPS 阶梯 & Y3 api-safety 规范")
-    if warnings:
-        for w in warnings:
-            print("WARN:", w)
-    if errors:
-        for e in errors:
-            print("FAIL:", e)
-        sys.exit(1)
-    print("RESULT: PASS (0 errors)")
+    print(f"已审计 {len(sources)} 个 Lua 文件（含 shared/），{guns} 把枪的 DPS 阶梯，{refs} 处配置引用")
+    for text in warnings:
+        print("WARN:", text)
+    for text in errors:
+        print("FAIL:", text)
+    print(f"RESULT: {'FAIL' if errors else 'PASS'} ({len(errors)} errors)")
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

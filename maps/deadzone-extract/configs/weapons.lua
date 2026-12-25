@@ -794,7 +794,7 @@ Weapons.LIST = {
         crit_chance      = 0.10,
         crit_mult        = 1.6,
         pierce           = 1,
-        aoe_radius       = 320,    -- 专属真实范围爆炸清潮！
+        on_hit           = { burst = 'launcher_shell' }, -- 命中点爆炸，可引爆油桶、炸翻尸群
         knockback        = 120,
         move_speed_bonus = -20,
         suppressed       = false,
@@ -900,7 +900,7 @@ Weapons.LIST = {
         crit_chance      = 0.08,
         crit_mult        = 1.5,
         pierce           = 4,      -- 烈焰火柱同时灼烧一条直线 4 只丧尸！
-        aoe_radius       = 180,
+        on_hit           = { stimulus = 'thermal', power = 26, radius = 180, squad_power = 5 }, -- 点燃油面与可燃气
         knockback        = 10,
         move_speed_bonus = -25,
         suppressed       = false,

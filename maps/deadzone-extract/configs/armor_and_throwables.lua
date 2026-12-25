@@ -4,11 +4,13 @@
     1. 护甲按 5 色品质区分真实防护等级（绝不换皮）：
        白(1级警用防刺) -> 绿(2级凯夫拉) -> 蓝(3级军用插板) -> 紫(4级特战重甲) -> 金(5级防爆重甲)
        护甲同时提供减伤率与耐久度，挨打消耗耐久，耐久归零失效但可用维修套件修复。
-    2. 投掷物（4 种写实战术雷）：
+    2. 投掷物（6 种）：kind = 'burst' 的效果完全由 configs/world_laws.lua 的同名爆发决定
        - M67 破片手雷：高爆破片清群 + 破甲
        - M84 震撼弹  ：眩晕周围特感、打断尖叫者并立刻解救被猎手扑倒的队友！
        - M18 烟雾弹  ：制造 10 秒浓烟掩体，烟内大幅降低丧尸仇恨，拉人/最后15秒冲机舱神技！
-       - 莫洛托夫燃烧瓶：在墙口/通道铺设 8 秒火墙，持续高额灼烧尸潮
+       - 莫洛托夫燃烧瓶：在墙口/通道铺设 8 秒火墙，点燃油面与可燃气
+       - 液氮手雷    ：冻结地面积水，让重甲变脆
+       - C4 破障炸药 ：炸开脆弱墙与封堵门，露出密室和捷径
 ]]
 
 local ArmorAndThrowables = {}
@@ -80,21 +82,16 @@ ArmorAndThrowables.ARMOR_BY_RARITY = {
     legendary = 'eod_juggernaut_v',
 }
 
--- 4 种写实战术投掷物
+-- 战术投掷物
 ArmorAndThrowables.THROWABLES = {
     frag_grenade = {
         id            = 'frag_grenade',
         name          = 'M67 破片手雷',
         rarity        = 'uncommon',
-        kind          = 'damage',
+        kind          = 'burst',
+        burst         = 'frag',
         cast_range    = 950,
         fuse_time     = 1.2,
-        radius        = 390,
-        damage        = 340,
-        armor_pen     = 0.50,
-        noise_radius  = 1950,
-        sfx           = 'grenade_frag',
-        vfx           = 'explosion_frag',
         value         = 650,
         desc          = '投出 1.2 秒后爆炸，高穿甲破片清扫密集尸群与防爆警尸。',
     },
@@ -132,19 +129,41 @@ ArmorAndThrowables.THROWABLES = {
         id            = 'molotov',
         name          = '莫洛托夫燃烧瓶',
         rarity        = 'rare',
-        kind          = 'fire',
+        kind          = 'burst',
+        burst         = 'molotov',
         cast_range    = 880,
         fuse_time     = 0.6,
-        radius        = 340,
-        duration      = 8.0,   -- 8 秒火墙封口
-        dps           = 85,    -- 8 秒总计 680 火焰范围伤害
-        armor_pen     = 0.65,  -- 火焰无视大部分物理防爆甲
-        noise_radius  = 1100,
-        sfx           = 'grenade_molotov',
-        vfx           = 'vfx_fire_pool',
         value         = 850,
-        desc          = '砸碎后在路口铺开 8 秒火海，封堵墙口、灼烧防爆警尸与尸潮绝佳。',
+        desc          = '砸碎后在路口铺开 8 秒火海，泼在油面上会轰燃，遇水会熄灭。',
     },
+    cryo_grenade = {
+        id            = 'cryo_grenade',
+        name          = '液氮低温手雷',
+        rarity        = 'epic',
+        kind          = 'burst',
+        burst         = 'cryo_grenade',
+        cast_range    = 900,
+        fuse_time     = 0.8,
+        value         = 1300,
+        desc          = '让重甲目标脆化，随后用霰弹、重狙或爆炸一击碎甲；地面积水会结冰。',
+    },
+    c4_charge = {
+        id            = 'c4_charge',
+        name          = 'C4 破障炸药',
+        rarity        = 'rare',
+        kind          = 'burst',
+        burst         = 'breach_charge',
+        aim           = 'wall',  -- 优先贴到最近的可破坏墙体
+        cast_range    = 420,
+        fuse_time     = 3.0,
+        plant_sfx     = 'c4_plant',
+        value         = 1200,
+        desc          = '贴到脆弱墙或封堵门上，3 秒后起爆开路；近处的人也会被掀翻。',
+    },
+}
+
+ArmorAndThrowables.THROW_ORDER = {
+    'frag_grenade', 'flashbang', 'smoke_grenade', 'molotov', 'cryo_grenade', 'c4_charge',
 }
 
 -- 营地局外商店与避难所升级规则
@@ -175,12 +194,15 @@ ArmorAndThrowables.CAMP_SHOP = {
         { kind = 'throwable',  id = 'frag_grenade',  price = 700, unlock_map = 1 },
         { kind = 'throwable',  id = 'flashbang',     price = 600, unlock_map = 1 },
         { kind = 'throwable',  id = 'smoke_grenade', price = 850, unlock_map = 2 },
-        { kind = 'throwable',  id = 'molotov',       price = 950, unlock_map = 2 },
+        { kind = 'throwable',  id = 'molotov',       price = 950, unlock_map = 1 },
+        { kind = 'throwable',  id = 'c4_charge',     price = 1300, unlock_map = 1 },
+        { kind = 'throwable',  id = 'cryo_grenade',  price = 1500, unlock_map = 3 },
         { kind = 'consumable', id = 'armor_plate',   price = 450, unlock_map = 1 },
         { kind = 'consumable', id = 'repair_kit',    price = 600, unlock_map = 1 },
     },
 
     -- 【营地商城加强道具（单局生效消耗型强化，专攻高难撤离！）】
+    booster_limit = 2,  -- 每人每局最多带几件，逼玩家取舍，避免全部叠满后稳赢
     boosters = {
         ap_ammo_kit = {
             id             = 'ap_ammo_kit',
@@ -188,9 +210,9 @@ ArmorAndThrowables.CAMP_SHOP = {
             rarity         = 'rare',
             price          = 1800,
             unlock_map     = 1,
-            armor_pen_add  = 0.15,  -- 全枪械额外 +15% 穿甲
-            special_mult   = 1.20,  -- 对特感与暴君 Boss 额外 +20% 伤害
-            desc           = '本局所有枪械穿甲 +15%，对防爆警尸、自爆胖子与暴君伤害 +20%。',
+            armor_pen_add  = 0.10,  -- 全枪械额外 +10% 穿甲
+            special_mult   = 1.12,  -- 对特感与暴君 Boss 额外 +12% 伤害
+            desc           = '本局所有枪械穿甲 +10%，对特感与暴君伤害 +12%。',
         },
         adrenaline_shot = {
             id             = 'adrenaline_shot',
@@ -198,10 +220,10 @@ ArmorAndThrowables.CAMP_SHOP = {
             rarity         = 'rare',
             price          = 1400,
             unlock_map     = 1,
-            reload_speed   = 0.72,  -- 换弹时间缩短 28%
+            reload_speed   = 0.85,  -- 换弹时间缩短 15%
             move_bonus     = 25,    -- 移速 +25
             self_revive    = 1,     -- 首次重伤倒地自动注射起身恢复 55% 血量！
-            desc           = '换弹提速 28%、移速 +25，且本局首次倒地时自动触发 1 次强心自救！',
+            desc           = '换弹耗时 -15%、移速 +25，且本局首次倒地时自动触发 1 次强心自救！',
         },
         fort_plating_kit = {
             id             = 'fort_plating_kit',
@@ -209,10 +231,10 @@ ArmorAndThrowables.CAMP_SHOP = {
             rarity         = 'epic',
             price          = 2400,
             unlock_map     = 1,
-            fort_hp_mult   = 1.35,  -- 部署的墙与炮台耐久 +35%
+            fort_hp_mult   = 1.20,  -- 部署的墙与炮台耐久 +20%
             turret_ammo    = 1.30,  -- 炮台弹链容量 +30%
-            turret_dps     = 1.12,  -- 炮台射速/输出 +12%
-            desc           = '你部署的防护墙与炮台耐久 +35%、炮台火力 +12% 且弹链扩容 30%，死守撤离点神器！',
+            turret_dps     = 1.06,  -- 炮台射速/输出 +6%
+            desc           = '你部署的防护墙与炮台耐久 +20%、炮台火力 +6%、弹链扩容 30%。',
         },
         extraction_turbo = {
             id             = 'extraction_turbo',
@@ -220,8 +242,8 @@ ArmorAndThrowables.CAMP_SHOP = {
             rarity         = 'epic',
             price          = 2800,
             unlock_map     = 1,
-            hold_time_mult = 0.85,  -- 直升机加速进场，守点总时长缩短 15%！
-            desc           = '本局拉响撤离信号后，救援直升机提前 15% 抵达，大幅降低终局崩盘风险。',
+            hold_time_mult = 0.92,  -- 直升机加速进场，守点总时长缩短 8%
+            desc           = '本局拉响撤离信号后，救援直升机到场时间缩短 8%，全队生效且不叠加。',
         },
         emergency_turret_drop = {
             id             = 'emergency_turret_drop',
@@ -229,8 +251,8 @@ ArmorAndThrowables.CAMP_SHOP = {
             rarity         = 'epic',
             price          = 3600,
             unlock_map     = 1,
-            grant_forts    = { 'turret_mg', 'wall_riot', 'wall_riot' },
-            desc           = '开局立刻额外获得 1 座轻型机枪炮台 + 2 堵防爆防护墙，直接拉满撤离防线底气！',
+            grant_forts    = { 'turret_mg', 'wall_riot' },
+            desc           = '开局立刻额外获得 1 座轻型机枪炮台 + 1 堵防爆防护墙。',
         },
         hazmat_kit = {
             id              = 'hazmat_kit',
@@ -260,6 +282,15 @@ ArmorAndThrowables.CAMP_SHOP = {
             unlock_map      = 1,
             grant_items     = { 'armor_plate', 'armor_plate' },
             desc            = '开局直接带 2 块军用防弹插板（按 K 键随时修复防弹衣 +220 耐久），持久拉锯战必备！',
+        },
+        laser_beacon_drop = {
+            id              = 'laser_beacon_drop',
+            name            = '激光指示信标（开局物资）',
+            rarity          = 'epic',
+            price           = 2600,
+            unlock_map      = 2,
+            grant_gadgets   = { 'laser_beacon' },
+            desc            = '带 1 枚激光信标进场，按 U 接通空军频道，换取 1 次空中支援。',
         },
     },
 
@@ -291,6 +322,11 @@ ArmorAndThrowables.CAMP_SHOP = {
         },
     },
 }
+
+function ArmorAndThrowables.hideout_level(id, level)
+    local levels = ArmorAndThrowables.CAMP_SHOP.upgrades[id].levels
+    return levels[level or 1] or levels[#levels]
+end
 
 function ArmorAndThrowables.get_armor(id)
     return ArmorAndThrowables.ARMORS[id]

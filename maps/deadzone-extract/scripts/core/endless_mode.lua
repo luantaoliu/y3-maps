@@ -10,7 +10,6 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
-local EditorIDs        = require(ROOT .. 'configs.editor_ids')
 local Rarity           = require(ROOT .. 'configs.rarity')
 local Fortifications   = require(ROOT .. 'configs.fortifications')
 local LootAndContracts = require(ROOT .. 'configs.loot_and_contracts')
@@ -18,6 +17,8 @@ local Weapons          = require(ROOT .. 'configs.weapons')
 local MapZones         = require(ROOT .. 'configs.map_zones')
 local ModesAndPerks    = require(ROOT .. 'configs.modes_and_perks')
 local State            = require(ROOT .. 'scripts.core.state')
+local City             = require(ROOT .. 'scripts.core.city')
+local Soundscape       = require(ROOT .. 'scripts.core.soundscape')
 local HudBridge        = require(ROOT .. 'scripts.ui.hud_bridge')
 local InventorySystem  = require(ROOT .. 'scripts.core.inventory_system')
 local WeaponSystem     = require(ROOT .. 'scripts.core.weapon_system')
@@ -174,29 +175,28 @@ end
 function EndlessMode.start()
     local site_id = math.max(1, math.min(4, State.endless_site_id or 1))
     local ecfg = MapZones.EXTRACTION_POINTS[site_id]
-    local sp = (ecfg and EditorIDs.get_point(ecfg.point_key, 1)) or EditorIDs.points.squad_spawn
+    local site = City.landmark(ecfg.point_key)
 
     endless.active       = true
     endless.wave         = 0
     endless.in_wave      = false
     endless.extract_open = false
-    endless.center_point = y3.point.create(sp.x, sp.y, sp.z or 0)
-    endless.spawn_angles = (ecfg and ecfg.spawn_angles) or { 0, 90, 180, 270 }
+    endless.center_point = City.landmark_point(ecfg.point_key)
+    endless.spawn_angles = ecfg.spawn_angles
     endless.prep_left    = 25
 
     -- 把全队传送至选定无尽阵地并配发初始工事
     for idx, pdata in ipairs(State.get_active_players()) do
         if pdata.hero and pdata.hero:is_alive() then
-            pdata.hero:set_point(y3.point.create(sp.x + (idx - 1) * 120, sp.y, sp.z or 0))
+            pdata.hero:set_point(City.open_point(site.x + (idx - 1) * 120, site.y))
         end
         InventorySystem.add_item(pdata, { kind = 'fort', id = 'wall_riot', value = 900 })
         InventorySystem.add_item(pdata, { kind = 'fort', id = 'turret_mg', value = 2800 })
     end
 
-    HudBridge.set_bgm('bgm_extraction')
     HudBridge.broadcast(string.format(
         '|cFFFACC15=== 【无尽模式·阵地死守】阵地：%s | 25 秒后第 1 波来袭！按 G 架墙炮台，波间可用 -ebuy 买补给！===|r',
-        ecfg and ecfg.name or '出生阵地'
+        ecfg.name
     ))
 
     y3.ltimer.loop(1.0, function(timer)
@@ -206,7 +206,8 @@ function EndlessMode.start()
         end
 
         if endless.in_wave then
-            if (State.pending_hordes or 0) == 0 and State.count_alive_zombies() <= 0 then
+            if State.pending_hordes == 0 and State.count_alive_zombies() <= 0 then
+                Soundscape.release('endless')
                 endless.in_wave = false
                 endless.prep_left = ModesAndPerks.MODES.endless_hold.wave_interval
                 grant_wave_supply(endless.wave)
@@ -233,6 +234,7 @@ function EndlessMode.start()
                 endless.extract_open = false
                 local counts, tag = build_wave_counts(endless.wave)
                 HudBridge.play_sfx_2d('night_siren', nil)
+                Soundscape.hold('endless')
                 HudBridge.broadcast(string.format('|cFFEF4444【无尽第 %d 波%s来袭！】守住阵地！|r', endless.wave, tag or ''))
                 ZombieAI.spawn_horde_staggered(endless.center_point, endless.spawn_angles, counts, 1450)
             end

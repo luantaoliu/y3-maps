@@ -91,7 +91,7 @@ MetaUnlocks.CHARACTERS = {
         unlock_cost = 22000,
         desc = '【$22,000 解锁】手雷/燃烧瓶/地雷/油桶/M32榴弹伤害 +35%，并减免 50% 自爆胖子爆炸伤害！',
         bonuses = { explosive_mult = 1.35, blast_resist = 0.50, extra_throw = 'frag_grenade' },
-        skill = { id = 'cluster_salvo', name = '集束震撼破片', cooldown = 40, radius = 400, damage = 260, desc = '向最近敌群连投 2 枚高穿甲微型震撼破片弹（附带 2 秒眩晕）。' },
+        skill = { id = 'cluster_salvo', name = '集束震撼破片', cooldown = 40, radius = 400, burst = 'cluster_charge', salvos = 2, stun_sec = 2.0, desc = '向最近敌群连投 2 枚高穿甲微型震撼破片弹（附带 2 秒眩晕）。' },
     },
     vanguard = {
         id = 'vanguard', name = '防化重盾手 · 堡垒', rarity = 'epic',
@@ -112,6 +112,15 @@ MetaUnlocks.CHARACTERS = {
 -- ============================================================================
 -- 3. 首页 5 条永久天赋加点树（每条 Lv.0 ~ Lv.10，金币长线消耗出口）
 -- ============================================================================
+---某条天赋当前等级带来的总加成
+---@param profile table?
+---@param id string
+---@return number
+function MetaUnlocks.talent_bonus(profile, id)
+    local level = profile and profile.talents and profile.talents[id] or 0
+    return level * MetaUnlocks.TALENTS[id].per_lv
+end
+
 MetaUnlocks.TALENTS = {
     vitality = {
         id = 'vitality', name = '体能强化', max_lv = 10, base_cost = 1200, cost_step = 900,

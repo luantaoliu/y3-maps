@@ -1,18 +1,16 @@
 --[[
-    20~40 分钟时间导演、昼夜变化、环境游荡刷怪与 HUD 驱动
+    时间导演：昼夜推进、游荡感染者补充、空投时刻与城陷死线
     ================================================================
-    节奏控制：
-    - 00:00 ~ 15:00：白天（绿/黄区探索、搜枪、做悬赏、囤炮台与防护墙）
-    - 15:00 ~ 30:00：黄昏（特感刷新频率提升，提示小队规划撤离点）
-    - 30:00 ~ 40:00：深夜暴走（拉响防空警报、丧尸移速/伤害/听觉强化）
-    - 40:00        ：死城全面失陷，所有未撤离幸存者结算失败
+    - 白天 → 黄昏 → 深夜狂暴 → 城陷，时刻由城市规则与模式给出。
+    - 天生黑暗的城市从黄昏视野开始，狂暴时刻另算。
+    - 平时不放音乐，配乐由 soundscape 按威胁开关。
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
 local MapZones      = require(ROOT .. 'configs.map_zones')
-local MapsRoster    = require(ROOT .. 'configs.maps_roster')
 local GameBalance   = require(ROOT .. 'configs.game_balance')
 local State         = require(ROOT .. 'scripts.core.state')
+local City          = require(ROOT .. 'scripts.core.city')
 local EventBus      = require(ROOT .. 'scripts.core.event_bus')
 local HudBridge     = require(ROOT .. 'scripts.ui.hud_bridge')
 local ZombieAI      = require(ROOT .. 'scripts.core.zombie_ai')
@@ -42,29 +40,38 @@ local function pick_zombie(pool)
     return 'walker'
 end
 
----在绿/黄/红三区维持适度游荡丧尸生态（不超出总上限以保流畅帧率）
+---不在玩家眼前刷，也不在已清除的巢穴附近刷
+local function spawn_allowed(pt)
+    if State.cleared_nest and State.cleared_nest:get_distance_with(pt) <= 1800 then
+        return false
+    end
+    for _, pdata in ipairs(State.get_active_players()) do
+        if pdata.hero:get_point():get_distance_with(pt) < GameBalance.ZOMBIE_DIRECTOR.ambient_min_dist then
+            return false
+        end
+    end
+    return true
+end
+
+---在各风险层维持适度的游荡感染者（不超出总上限以保流畅帧率）
 local function replenish_ambient_zombies()
-    if State.game_mode_id == 'endless_hold' or State.ended then return end
-    local total_cap = GameBalance.ZOMBIE_DIRECTOR.ambient_cap_base + State.human_count * GameBalance.ZOMBIE_DIRECTOR.ambient_cap_per_player
+    if State.game_mode_id == 'endless_hold' or State.ended then
+        return
+    end
+    local director = GameBalance.ZOMBIE_DIRECTOR
+    local total_cap = director.ambient_cap_base + State.human_count * director.ambient_cap_per_player
     if State.count_alive_zombies() >= total_cap then
         return
     end
 
-    local map_cfg = State.current_map_cfg or MapsRoster.get(1)
-    local enabled = map_cfg.zones_enabled or { 'green', 'yellow', 'red' }
-    for _, zone_id in ipairs(enabled) do
-        local zcfg = MapZones.ZONES[zone_id]
-        local spawn_batch = (State.phase == 'night') and 3 or 2
-        for _ = 1, spawn_batch do
-            local ang = math.rad(math.random(0, 359))
-            local rad = math.random(300, zcfg.radius)
-            local pt = y3.point.create(
-                zcfg.center.x + math.cos(ang) * rad,
-                zcfg.center.y + math.sin(ang) * rad,
-                0
-            )
-            if not State.cleared_nest or State.cleared_nest:get_distance_with(pt) > 1800 then
-                ZombieAI.spawn_one(pick_zombie(zcfg.spawn_pool), pt, nil)
+    local per_zone = State.phase == 'night' and director.ambient_batch_night or director.ambient_batch
+    for _, zone_id in ipairs(State.current_map_cfg.zones_enabled) do
+        local spots = City.zone_spawns(zone_id)
+        for _ = 1, per_zone do
+            local s = spots[math.random(1, #spots)]
+            local pt = y3.point.create(s.x, s.y, 0)
+            if spawn_allowed(pt) then
+                ZombieAI.spawn_one(pick_zombie(MapZones.ZONES[zone_id].spawn_pool), pt, nil)
             end
         end
     end
@@ -78,23 +85,18 @@ function TimeDirector.enter_night_phase()
     State.phase = 'night'
     y3.game.set_day_night_time(MapZones.TIMELINE.night_hour)
     HudBridge.play_sfx_2d('night_siren', nil)
-    if not State.extraction.active then
-        HudBridge.set_bgm('bgm_night')
-    end
     HudBridge.broadcast('|cFFEF4444【入夜暴走】全城丧尸狂暴！请尽快撤离，输入 -route 查看剩余时间。|r')
 end
 
 ---启动时间推进、昼夜与生态刷怪循环
 function TimeDirector.start()
     local tl = MapZones.TIMELINE
-    local map_cfg = State.current_map_cfg or MapsRoster.get(1)
-    if map_cfg.rules and map_cfg.rules.start_in_darkness then
+    fired_airdrops = {}
+    if State.current_map_cfg.rules.start_in_darkness then
         State.phase = 'dusk'
-        y3.game.set_day_night_time(tl.dusk_hour)
-        HudBridge.set_bgm('bgm_dusk')
+        y3.game.set_day_night_time(tl.night_hour)
     else
         y3.game.set_day_night_time(tl.day_hour)
-        HudBridge.set_bgm('bgm_day')
     end
 
     -- 开局预刷一波基础生态怪
@@ -109,11 +111,9 @@ function TimeDirector.start()
         end
         State.elapsed_sec = State.elapsed_sec + 1
 
-        local cur_rules = (State.current_map_cfg and State.current_map_cfg.rules) or {}
-        local mode_cfg  = State.game_mode_cfg or {}
-        local early_night = ((State.active_mutators and State.active_mutators.storm_blackout) and 300 or 0)
-            + ((State.difficulty_cfg and State.difficulty_cfg.early_night_sec) or 0)
-        local night_at    = math.max(60, (mode_cfg.override_night or cur_rules.night_start_sec or tl.night_start_sec) - early_night)
+        local mode_cfg  = State.game_mode_cfg
+        local night_at  = math.max(60, (mode_cfg.override_night or State.current_map_cfg.rules.night_start_sec)
+            - State.mutator_sum('early_night_sec'))
         local deadline_at = State.deadline()
         local left = deadline_at - State.elapsed_sec
         if left == 300 or left == 60 then
@@ -130,7 +130,7 @@ function TimeDirector.start()
             end
         end
 
-        if mode_cfg.airdrop_times and mode_cfg.airdrop_times[2] and State.active_mutators.arms_smuggling and not fired_airdrops.bonus
+        if mode_cfg.airdrop_times and mode_cfg.airdrop_times[2] and State.mutator_sum('extra_airdrop') > 0 and not fired_airdrops.bonus
             and not State.extraction.active and State.elapsed_sec >= math.floor((mode_cfg.airdrop_times[1]+mode_cfg.airdrop_times[2])/2) then
             fired_airdrops.bonus = true
             EventBus.emit('airdrop_requested', {index=3})
@@ -147,7 +147,6 @@ function TimeDirector.start()
         if State.phase == 'day' and State.elapsed_sec >= tl.dusk_start_sec then
             State.phase = 'dusk'
             y3.game.set_day_night_time(tl.dusk_hour)
-            if not State.extraction.active then HudBridge.set_bgm('bgm_dusk') end
             HudBridge.broadcast('|cFFFFC107【15:00 黄昏降临】特感活动加剧，建议开始筹备炮台与防护墙、物色撤离点！|r')
         elseif State.phase ~= 'night' and State.elapsed_sec >= night_at then
             TimeDirector.enter_night_phase()

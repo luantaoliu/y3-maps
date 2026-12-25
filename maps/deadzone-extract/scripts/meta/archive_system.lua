@@ -9,7 +9,8 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
-local EditorIDs       = require(ROOT .. 'configs.editor_ids')
+local MetaUnlocks     = require(ROOT .. 'configs.meta_unlocks')
+local EditorIDs       = require(ROOT .. 'configs.resolved_ids')
 local Weapons         = require(ROOT .. 'configs.weapons')
 local MapsRoster      = require(ROOT .. 'configs.maps_roster')
 local ModesAndPerks   = require(ROOT .. 'configs.modes_and_perks')
@@ -21,7 +22,7 @@ local ArchiveSystem = {}
 
 local function default_profile()
     return {
-        version           = 4,
+        version           = 5,
         cash              = 3500,   -- 初始营地资金
         map_exp           = 0,      -- KK 平台地图累计经验（团灭也加，防挫败）
         safe_slots        = 2,      -- 初始安全箱 2 格（可升级至 6 格）
@@ -41,11 +42,28 @@ local function default_profile()
         total_kills       = 0,
         best_single_loot  = 0,
         best_endless_wave = 0,
-        cleared_diffs     = {},
+        first_clears      = {},     -- 各城市首次撤离奖励是否已领，键为地图编号
         map_extracts      = { ['1'] = 0, ['2'] = 0, ['3'] = 0 },
         stash_items       = {},     -- 【60格营地永久实物仓库】：防爆墙/炮台/枪械/护甲撤离原样囤这里！
         stash_guns        = { 'glock19' },
     }
+end
+
+---旧档案升级。v4 的首通按 N1~N5 记录，现在一图一难度，按撤离记录折算，
+---已经打通过的城市不会重复发首通奖励，也不影响其他进度。
+---@param data table
+---@return table
+local function migrate(data)
+    if not data.first_clears then
+        data.first_clears = {}
+        for map_id, count in y3.util.sortPairs(data.map_extracts or {}) do
+            if count > 0 then
+                data.first_clears[tostring(map_id)] = true
+            end
+        end
+    end
+    data.version = 5
+    return data
 end
 
 ---读取玩家局外档案（开发模式下存档槽未开启时安全回退默认档案）
@@ -55,7 +73,7 @@ function ArchiveSystem.load_profile(player)
     local slot = EditorIDs.save_slots.profile_table
     local ok, data = pcall(y3.save_data.load_table_with_cover_enable, player, slot)
     if ok and type(data) == 'table' and data.version then
-        return data
+        return migrate(data)
     end
     return default_profile()
 end
@@ -93,8 +111,7 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
     --    ★ 防爆墙/自动炮台/枪械/护甲/钥匙卡【实物存入营地永久仓库】，供后续攻坚局一次性带出过关！
     --    ★ 纯变现战利品/大红按撤离倍率与【摸金直觉】天赋折算为营地金币，供首页解锁角色/蓝图/大背包/天赋！
     local stored_to_stash = 0
-    local scav_lv = (profile.talents and profile.talents.scavenger) or 0
-    local scav_mult = 1.0 + scav_lv * 0.05
+    local scav_mult = 1 + MetaUnlocks.talent_bonus(profile, 'scavenger')
     local plat_cash_mult, plat_exp_mult = PlatformStore.get_reward_multipliers(pdata.player)
     local stash_cap = PlatformStore.get_stash_limit(pdata)
     profile.stash_items = profile.stash_items or {}
@@ -192,8 +209,8 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
 
     profile.cash = (profile.cash or 0) + gain_cash
     -- 无论撤离成败都发放 KK 地图经验（杀怪 + 存活时间 + 成功撤离加成）
-    local diff_cfg = State.difficulty_cfg or { exp_mult = 1.0, code = 'N2', first_clear_cash = 0 }
-    local exp_gain = math.floor(((pdata.kills or 0) * 4 + (extracted and 180 or 70)) * (diff_cfg.exp_mult or 1.0) * plat_exp_mult)
+    local diff_cfg = State.difficulty_cfg
+    local exp_gain = math.floor(((pdata.kills or 0) * 4 + (extracted and 180 or 70)) * diff_cfg.exp_mult * plat_exp_mult)
     local old_exp = profile.map_exp or 0
     local old_lv = ModesAndPerks.calc_map_level(old_exp)
     profile.map_exp = old_exp + exp_gain
@@ -201,17 +218,17 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
 
     if extracted then
         profile.best_single_loot = math.max(profile.best_single_loot or 0, gain_cash)
-        profile.cleared_diffs = profile.cleared_diffs or {}
-        if diff_cfg.code and not profile.cleared_diffs[diff_cfg.code] then
-            profile.cleared_diffs[diff_cfg.code] = true
-            profile.cash = profile.cash + (diff_cfg.first_clear_cash or 0)
+        local city_key = tostring(State.current_map_id)
+        if not profile.first_clears[city_key] then
+            profile.first_clears[city_key] = true
+            profile.cash = profile.cash + diff_cfg.first_clear_cash
             if diff_cfg.clear_title then
                 profile.title_tag = diff_cfg.clear_title
                 pdata.title_tag = diff_cfg.clear_title
             end
             HudBridge.notify(pdata.player, string.format(
-                '|cFFFACC15【%s 难度首通！】额外奖励营地资金 +$%d%s！|r',
-                diff_cfg.code, diff_cfg.first_clear_cash or 0,
+                '|cFFFACC15【%s 首次撤离】额外奖励营地资金 +$%d%s！|r',
+                State.current_map_cfg.name, diff_cfg.first_clear_cash,
                 diff_cfg.clear_title and (' + 永久称号 ' .. diff_cfg.clear_title) or ''
             ))
         end

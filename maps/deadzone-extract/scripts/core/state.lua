@@ -6,9 +6,10 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
-local EditorIDs     = require(ROOT .. 'configs.editor_ids')
+local EditorIDs     = require(ROOT .. 'configs.resolved_ids')
 local MapsRoster    = require(ROOT .. 'configs.maps_roster')
 local ModesAndPerks = require(ROOT .. 'configs.modes_and_perks')
+local GameBalance   = require(ROOT .. 'configs.game_balance')
 
 ---@class DeadzoneState
 local State = {
@@ -18,11 +19,10 @@ local State = {
     phase              = 'day', -- 'day' | 'dusk' | 'night' | 'failed'
     human_count        = 1,
 
-    -- 热门模式、N1~N5 难度阶梯与随机战区词缀
+    -- 模式、城市固定难度与随机战区词缀
     game_mode_id       = 'standard', -- 'standard' | 'blitz' | 'endless_hold'
     game_mode_cfg      = ModesAndPerks.MODES.standard,
-    difficulty_level   = 2,          -- N1 ~ N5（默认 N2 标准）
-    difficulty_cfg     = ModesAndPerks.DIFFICULTIES[2],
+    difficulty_cfg     = MapsRoster.get(1).difficulty, -- 由所选城市决定
     active_mutators    = {},         -- { blood_moon = true, ... }
 
     -- 多地图战区状态（默认图 1：郊区隔离带，支持切图 2/图 3 解锁与规则差异）
@@ -33,11 +33,13 @@ local State = {
     power_switches_req = 0,     -- 图 2 地铁专属：所需合闸配电箱数
     street_heat        = 0,     -- 街区声音警戒度（0~100，满 100 触发巡逻尸潮）
     active_smokes      = {},    -- 场上活跃烟雾弹掩护区列表
-    active_toxic_pools = {},    -- 【生化自爆词缀】自爆胖子遗留的剧毒血池
     squad_focus        = nil,   -- { unit, expire_at, bonus } 全队共享集火标记
     weakpoint_target   = nil,   -- { unit, expire_at, bonus } 神枪手激光弱点标定
     endless_site_id    = 1,     -- 无尽模式可选阵地（1~4）
-    current_bgm        = nil,   -- 当前动态 BGM 轨道键
+    ---@type ReactionWorld
+    world              = nil,   -- 理化反应世界，由 WorldSim.create 建立
+    air_strikes        = 0,     -- 小队持有的空中支援次数
+    pending_hordes     = 0,     -- 正在分帧刷出的尸潮批数
 
     ---@type table<integer, table> 玩家 ID -> 幸存者运行时数据
     players            = {},
@@ -69,6 +71,13 @@ local State = {
 ---@param profile table? 局外存档
 ---@return table
 function State.init_player(player, hero, profile)
+    local function copy_counts(source)
+        local out = {}
+        for id, n in y3.util.sortPairs(source) do
+            out[id] = n
+        end
+        return out
+    end
     local pid = player:get_id()
     local safe_slots = (profile and profile.safe_slots) or 2
     local bag_slots  = (profile and profile.bag_slots)  or 10
@@ -82,6 +91,7 @@ function State.init_player(player, hero, profile)
         downed_left    = 0,
         extracted      = false,
         pinned_until   = 0,  -- 被猎手扑倒压制截止时间
+        pin_safe_until = 0,  -- 脱身后的保护截止时间，期间不会再被扑
         busy_until     = 0,  -- 搜箱/布防/急救读条期间不可开火
         busy_action    = nil,
         kills          = 0,
@@ -91,7 +101,7 @@ function State.init_player(player, hero, profile)
         -- 武器栏：1=主武器，2=副武器（初始给一把白装 Glock 19 兜底）
         active_slot    = 1,
         weapons        = {
-            [1] = { weapon_id = 'glock19', mag = 15 },
+            [1] = { weapon_id = GameBalance.PLAYER.starter_weapon, mag = 15 },
             [2] = nil,
         },
         armor          = nil, -- { id, durability, max_durability }
@@ -101,6 +111,7 @@ function State.init_player(player, hero, profile)
         filter_left_sec     = 0,     -- 图 3 防毒面具滤芯剩余秒数
         toxic_immune_end    = 0,     -- 图 3 生化强心剂免疫截止时间
         boosters            = {},    -- 本局已购买激活的商城加强道具
+        booster_count       = 0,     -- 其中占用携带上限的件数
         self_revive_charges = 0,     -- 肾上腺素强心针提供的濒死自动自救次数
         selected_throwable  = 'frag_grenade', -- 当前 B 键选中的投掷物
         skill_ready_at      = 0,     -- 角色主动技 [C] 冷却就绪时间
@@ -111,24 +122,14 @@ function State.init_player(player, hero, profile)
         stand_still_sec     = 0,     -- 原地站定秒数（轻重机枪架枪稳态判定）
         title_tag           = nil,   -- 荣誉称号前缀
         class_kit_granted   = false, -- 是否已发过角色开局物资
-        throwables     = {
-            frag_grenade  = 1,
-            flashbang     = 1,
-            smoke_grenade = 0,
-            molotov       = 0,
-        },
+        loot_pity           = 0,     -- 连续多少箱没出高价值物（隐性保底）
+        throwables     = copy_counts(GameBalance.PLAYER.starter_throwables),
         next_fire_time = 0,
         reloading      = false,
         reload_finish  = 0,
 
         -- 5 类弹药备弹
-        ammo           = {
-            pistol_smg   = 120,
-            rifle_556    = 60,
-            rifle_762    = 0,
-            shotgun_12g  = 0,
-            sniper_heavy = 0,
-        },
+        ammo           = copy_counts(GameBalance.PLAYER.starter_ammo),
 
         -- 背包与安全箱（元素结构：{ kind = 'valuable'|'fort'|'weapon'|'consumable', id = ..., value = ..., owner_pid = ... }）
         bag_limit      = bag_slots,
@@ -218,6 +219,42 @@ end
 function State.deadline()
     local rules = State.current_map_cfg and State.current_map_cfg.rules
     return State.game_mode_cfg.override_end or (rules and rules.deadline_sec) or 2400
+end
+
+---各词缀在某一项上的乘积，没有词缀时为 1
+---@param field string
+---@return number
+function State.mutator_mult(field)
+    local m = 1.0
+    for id in y3.util.sortPairs(State.active_mutators) do
+        m = m * (ModesAndPerks.MUTATORS[id][field] or 1)
+    end
+    return m
+end
+
+---各词缀在某一项上的总和
+---@param field string
+---@return number
+function State.mutator_sum(field)
+    local total = 0
+    for id in y3.util.sortPairs(State.active_mutators) do
+        total = total + (ModesAndPerks.MUTATORS[id][field] or 0)
+    end
+    return total
+end
+
+---某点是否被一座工事的作用范围覆盖
+---@param point Point
+---@param field string 工事配置里声明范围的字段，如 light_radius / buff_radius
+---@return table? fort_cfg
+function State.fort_covering(point, field)
+    for _, fdata in y3.util.sortPairs(State.fortifications) do
+        local radius = fdata.cfg[field]
+        if radius and fdata.unit:is_alive() and fdata.point:get_distance_with(point) <= radius then
+            return fdata.cfg
+        end
+    end
+    return nil
 end
 
 function State.ready(p)

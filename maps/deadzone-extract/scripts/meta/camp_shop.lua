@@ -1,11 +1,7 @@
 --[[
-    局外营地商店、避难所升级与多地图解锁管理（Camp Shop v1.4）
+    营地商店：起装、单局强化、手感模块体验、避难所升级
     ================================================================
-    v1.4 核心升级：
-    1. 修复避难所背包升级与 5 档大背包打架：改为【战术携行挂具（tactical_rig）】，
-       每级永久在任意大背包基础上叠加 +2/+4 格（兼容旧参数 backpack）。
-    2. 地图等级 Lv.5 永久 9 折全面覆盖营地起装、单局加强包与避难所升级！
-    3. 支持起装购买防弹插板/焊修套件，以及 3 款新单局强化（生化防化包/微光夜视套件/陶瓷插板包）。
+    地图等级 Lv.5 起全部 9 折。扣款统一走 pay，先确认能买再扣钱。
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
@@ -14,6 +10,9 @@ local Fortifications     = require(ROOT .. 'configs.fortifications')
 local LootAndContracts   = require(ROOT .. 'configs.loot_and_contracts')
 local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
 local MapsRoster         = require(ROOT .. 'configs.maps_roster')
+local TacticalDepth      = require(ROOT .. 'configs.tactical_depth')
+local ComfortModules     = require(ROOT .. 'configs.comfort_modules')
+local Tuning             = require(ROOT .. 'scripts.core.tuning')
 local ModesAndPerks      = require(ROOT .. 'configs.modes_and_perks')
 local HudBridge          = require(ROOT .. 'scripts.ui.hud_bridge')
 local ArchiveSystem      = require(ROOT .. 'scripts.meta.archive_system')
@@ -61,10 +60,84 @@ function CampShop.print_shop(pdata)
             HudBridge.notify(pdata.player, string.format('  [%s] %s  价格：$%d', entry.kind, entry.id, math.floor(entry.price * disc)))
         end
     end
-    HudBridge.notify(pdata.player, '--- 【本局商城加强道具（高难撤离必备）】---')
+    HudBridge.notify(pdata.player, string.format('--- 本局加强道具（每人最多带 %d 件）---', ArmorAndThrowables.CAMP_SHOP.booster_limit))
     for _, b in y3.util.sortPairs(ArmorAndThrowables.CAMP_SHOP.boosters) do
-        HudBridge.notify(pdata.player, string.format('  [booster] %s (%s) $%d - %s', b.id, b.name, math.floor(b.price * disc), b.desc))
+        if b.unlock_map <= max_map then
+            HudBridge.notify(pdata.player, string.format('  [booster] %s (%s) $%d - %s', b.id, b.name, math.floor(b.price * disc), b.desc))
+        end
     end
+    HudBridge.notify(pdata.player, '--- 手感模块 · 单局体验（永久版见 -mall）---')
+    for _, id in ipairs(ComfortModules.ORDER) do
+        local m = ComfortModules.LIST[id]
+        HudBridge.notify(pdata.player, string.format('  [module] %s (%s) $%d - %s', id, m.name, math.floor(m.raid_price * disc), m.desc))
+    end
+end
+
+---单局强化附带的实物，按 kind 展开
+---@return table[] { kind, id, value }
+local function booster_items(bcfg)
+    local list = {}
+    for _, id in ipairs(bcfg.grant_forts or {}) do
+        list[#list + 1] = { kind = 'fort', id = id, value = Fortifications.get(id).value }
+    end
+    for _, id in ipairs(bcfg.grant_items or {}) do
+        list[#list + 1] = { kind = 'consumable', id = id, value = LootAndContracts.CONSUMABLES[id].value }
+    end
+    for _, id in ipairs(bcfg.grant_gadgets or {}) do
+        list[#list + 1] = { kind = 'gadget', id = id, value = TacticalDepth.get_gadget(id).value }
+    end
+    return list
+end
+
+local function can_afford(pdata, price)
+    local cash = pdata.profile.cash or 0
+    if cash < price then
+        HudBridge.notify(pdata.player, string.format('营地美元不足（需要 $%d，当前 $%d）。', price, cash))
+        return false
+    end
+    return true
+end
+
+local function pay(pdata, price, label)
+    local prof = pdata.profile
+    prof.cash = prof.cash - price
+    ArchiveSystem.save_profile(pdata.player, prof)
+    HudBridge.play_sfx_2d('ui_purchase', pdata.player)
+    HudBridge.notify(pdata.player, string.format('|cFF4ADE80购买成功：%s（-$%d，余额 $%d）|r', label, price, prof.cash))
+end
+
+---@param limited boolean 是否占用每局强化道具的携带上限
+---@return boolean
+local function buy_booster(pdata, bcfg, price, limited)
+    local items = booster_items(bcfg)
+    local limit = ArmorAndThrowables.CAMP_SHOP.booster_limit
+    if limited and pdata.booster_count >= limit then
+        HudBridge.notify(pdata.player, string.format('每局最多携带 %d 件强化道具，未扣款。', limit))
+        return false
+    end
+    if #items == 0 and Tuning.has(pdata, bcfg.id) then
+        HudBridge.notify(pdata.player, '本局已激活，无需重复购买。')
+        return false
+    end
+    if #pdata.bag + #items > pdata.bag_limit then
+        HudBridge.notify(pdata.player, '背包空位不足，未扣款。')
+        return false
+    end
+    if not can_afford(pdata, price) then
+        return false
+    end
+    pdata.boosters[bcfg.id] = true
+    pdata.booster_count = pdata.booster_count + (limited and 1 or 0)
+    pdata.self_revive_charges = pdata.self_revive_charges + (bcfg.self_revive or 0)
+    if (bcfg.extra_filter or 0) > 0 and pdata.filter_left_sec > 0 then
+        pdata.filter_left_sec = pdata.filter_left_sec + bcfg.extra_filter
+    end
+    for _, item in ipairs(items) do
+        InventorySystem.add_item(pdata, item)
+    end
+    WeaponSystem.refresh_speed(pdata)
+    pay(pdata, price, Rarity.format(bcfg.rarity or 'rare', bcfg.name))
+    return true
 end
 
 ---购买起装或本局加强道具并直接生效（-buy <id>）
@@ -79,58 +152,14 @@ function CampShop.buy_item(pdata, item_id)
     local max_map = CampShop.get_max_unlocked_map(prof)
     local disc = get_discount(prof)
 
-    -- 1. 优先检查商城本局加强道具（boosters）
-    local bcfg = ArmorAndThrowables.CAMP_SHOP.boosters and ArmorAndThrowables.CAMP_SHOP.boosters[item_id]
-    if bcfg then
-        local price = math.floor(bcfg.price * disc)
-        if (prof.cash or 0) < price then
-            HudBridge.notify(pdata.player, string.format('营地美元不足（需要 $%d，当前 $%d）。', price, prof.cash or 0))
-            return false
-        end
-        pdata.boosters = pdata.boosters or {}
-        if pdata.boosters[item_id] and not bcfg.grant_forts and not bcfg.grant_items then
-            HudBridge.notify(pdata.player, '本局已激活该加强道具，无需重复购买。')
-            return false
-        end
-        local need_slots = (bcfg.grant_forts and #bcfg.grant_forts or 0) + (bcfg.grant_items and #bcfg.grant_items or 0)
-        if need_slots > 0 and (#pdata.bag + need_slots) > pdata.bag_limit then
-            HudBridge.notify(pdata.player, '背包空位不足，未扣款。')
-            return false
-        end
-        prof.cash = prof.cash - price
-        pdata.boosters[item_id] = true
-
-        if bcfg.self_revive and bcfg.self_revive > 0 then
-            pdata.self_revive_charges = (pdata.self_revive_charges or 0) + bcfg.self_revive
-        end
-        if bcfg.move_bonus and pdata.hero and pdata.hero:is_alive() then
-            WeaponSystem.refresh_speed(pdata)
-        end
-        if bcfg.extra_filter and bcfg.extra_filter > 0 and (pdata.filter_left_sec or 0) > 0 then
-            pdata.filter_left_sec = pdata.filter_left_sec + bcfg.extra_filter
-        end
-        if bcfg.grant_forts then
-            for _, fid in ipairs(bcfg.grant_forts) do
-                local fcfg = Fortifications.get(fid)
-                if fcfg then
-                    InventorySystem.add_item(pdata, { kind = 'fort', id = fcfg.id, value = fcfg.value })
-                end
-            end
-        end
-        if bcfg.grant_items then
-            for _, cid in ipairs(bcfg.grant_items) do
-                local ccfg = LootAndContracts.CONSUMABLES[cid]
-                if ccfg then
-                    InventorySystem.add_item(pdata, { kind = 'consumable', id = cid, value = ccfg.value })
-                end
-            end
-        end
-
-        ArchiveSystem.save_profile(pdata.player, prof)
-        HudBridge.play_sfx_2d('ui_purchase', pdata.player)
-        HudBridge.notify(pdata.player, string.format('|cFFFACC15【商城强化生效！】已购买 %s（-$%d，余额 $%d）|r',
-            Rarity.format(bcfg.rarity, bcfg.name), price, prof.cash))
-        return true
+    -- 1. 单局强化与手感模块
+    local bcfg = ArmorAndThrowables.CAMP_SHOP.boosters[item_id]
+    if bcfg and bcfg.unlock_map <= max_map then
+        return buy_booster(pdata, bcfg, math.floor(bcfg.price * disc), true)
+    end
+    local module = ComfortModules.get(item_id)
+    if module then
+        return buy_booster(pdata, module, math.floor(module.raid_price * disc), false)
     end
 
     -- 2. 常规起装（枪/甲/工事/投掷物/维修耗材）
@@ -141,8 +170,7 @@ function CampShop.buy_item(pdata, item_id)
                 return false
             end
             local price = math.floor(entry.price * disc)
-            if (prof.cash or 0) < price then
-                HudBridge.notify(pdata.player, string.format('营地美元不足（需要 $%d，当前 $%d）。', price, prof.cash or 0))
+            if not can_afford(pdata, price) then
                 return false
             end
 
@@ -162,10 +190,7 @@ function CampShop.buy_item(pdata, item_id)
                 ThrowableSystem.add(pdata, entry.id, 2)
             end
 
-            prof.cash = prof.cash - price
-            ArchiveSystem.save_profile(pdata.player, prof)
-            HudBridge.play_sfx_2d('ui_purchase', pdata.player)
-            HudBridge.notify(pdata.player, string.format('|cFF4ADE80购买成功：%s（-$%d，余额 $%d）|r', entry.id, price, prof.cash))
+            pay(pdata, price, entry.id)
             return true
         end
     end

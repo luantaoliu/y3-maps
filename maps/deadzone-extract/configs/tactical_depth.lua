@@ -19,6 +19,7 @@ TacticalDepth.ATTACHMENTS = {
     -- 枪口槽
     suppressor_tac = {
         id = 'suppressor_tac', slot = 'muzzle', name = '军规战术消音器', rarity = 'rare',
+        suppressed = true,
         noise_mult = 0.45, dmg_mult = 0.96, value = 2400,
         desc = '将任意非消音枪的枪声引怪半径直接降低 55%，大幅抑制街区警戒度上涨！',
     },
@@ -112,28 +113,34 @@ TacticalDepth.CLASSES = {
 TacticalDepth.MAP_GADGETS = {
     -- 图 01 郊区专属：发声诱饵弹
     decoy_grenade = {
-        id = 'decoy_grenade', map_id = 1, name = '便携发声诱饵弹', rarity = 'uncommon',
+        id = 'decoy_grenade', effect = 'decoy', name = '便携发声诱饵弹', rarity = 'uncommon',
         noise_radius = 2300, duration = 9.0, value = 650,
         sfx = 'decoy_fire_loop', vfx = 'vfx_decoy_spark',
         desc = '【图1专属】投出后持续 9 秒模拟步枪枪声，把整条街的丧尸引走，方便偷摸警局金箱！',
     },
     -- 图 02 港口地铁专属：热成像战术护目镜
     thermal_goggles = {
-        id = 'thermal_goggles', map_id = 2, name = '热成像战术护目镜', rarity = 'epic',
-        vision_bonus = 900, special_dmg_bonus = 0.12, value = 5800,
+        id = 'thermal_goggles', effect = 'thermal', auto_wear = true, name = '热成像战术护目镜', rarity = 'epic',
+        special_dmg_bonus = 0.12, value = 5800,
         desc = '【图2专属】彻底破除地下地铁暗黑视野惩罚，并高亮烟雾与黑暗中的猎手/尖叫者（对特感+12%伤）。',
     },
     -- 图 03 零号研究所专属：CBRN 防毒面具滤芯
     gas_filter = {
-        id = 'gas_filter', map_id = 3, name = 'CBRN 防毒面具滤芯', rarity = 'rare',
+        id = 'gas_filter', effect = 'filter', name = 'CBRN 防毒面具滤芯', rarity = 'rare',
         add_seconds = 95, value = 1600,
         desc = '【图3专属】为防毒面具补充 95 秒毒雾安全呼吸时长（支持按 T 分给缺氧队友！）。',
     },
     -- 图 03 零号研究所专属：生化抗毒强心剂
     bio_stim = {
-        id = 'bio_stim', map_id = 3, name = '生化抗毒强心剂', rarity = 'epic',
+        id = 'bio_stim', effect = 'stim', name = '生化抗毒强心剂', rarity = 'epic',
         heal = 120, immune_sec = 25, speed_bonus = 45, value = 3200,
         desc = '【图3专属】瞬间回血 120、25 秒完全免疫毒雾伤害且移速狂飙，强冲红区实验室神药！',
+    },
+    -- 激光指示信标：换取一次空中支援
+    laser_beacon = {
+        id = 'laser_beacon', effect = 'air_strike', name = '激光指示信标', rarity = 'epic',
+        charges = 1, value = 3000,
+        desc = '接通空军频道，小队获得 1 次空中支援：J 呼叫 A-10 扫射，L 呼叫白磷覆盖。',
     },
 }
 
@@ -143,11 +150,14 @@ TacticalDepth.MAP_GADGETS = {
 TacticalDepth.HEAT = {
     max_heat            = 100,
     decay_per_sec       = 1.8,   -- 保持静默每秒下降 1.8 点警戒度
-    suppressed_gain     = 0.35,  -- 消音枪几乎不涨警戒度
-    loud_gain_scale     = 0.0028,-- 按枪声半径换算（例如 1500 半径每枪 +4.2 警戒度）
-    explosion_gain      = 18.0,  -- 手雷/榴弹/自爆大幅抬高警戒度
+    -- 枪声按「每秒最响的一把枪」计，与射速、人数无关：
+    -- 每秒上涨 = 枪声半径 / 1500 × 此值。消音枪半径小，涨幅低于自然下降，永远不会爆表。
+    gunfire_per_sec     = 5.0,
+    explosion_gain      = 18.0,  -- 每次爆炸
+    horde_cooldown      = 75.0,  -- 两次围剿尸潮的最短间隔
     horde_trigger_heat  = 100.0, -- 满 100 触发一次街区巡逻清剿尸潮，随后重置至 35
     reset_after_trigger = 35.0,
+    horde_counts        = { walker = 16, runner = 8, riot = 2, boomer = 1, hunter = 1 },
 }
 
 -- ============================================================================
@@ -160,7 +170,6 @@ TacticalDepth.VAULTS = {
         key_name   = '警局秘密军械库门禁卡',
         key_rarity = 'rare',
         vault_name = '警局秘密军械库',
-        point      = { x = -800, y = 600, z = 0 },
         alarm_sec  = 15,
         red_chance = 0.28,
         desc       = '刷卡后响起 15 秒防盗警报，开门必出 3 件极品（高阶枪/配件/炮台，28% 出大红）！',
@@ -171,7 +180,6 @@ TacticalDepth.VAULTS = {
         key_name   = '港口海关缉私金库电磁卡',
         key_rarity = 'epic',
         vault_name = '港口海关缉私金库',
-        point      = { x = 1600, y = 1400, z = 0 },
         alarm_sec  = 18,
         red_chance = 0.42,
         desc       = '刷卡触发 18 秒港务警报，必出图2专属重器（M32/SPAS-12）与重型工事，42% 出大红！',
@@ -182,7 +190,6 @@ TacticalDepth.VAULTS = {
         key_name   = 'P4 核心抗体密室生物密钥',
         key_rarity = 'legendary',
         vault_name = 'P4 核心抗体密室',
-        point      = { x = 2900, y = 2600, z = 0 },
         alarm_sec  = 20,
         red_chance = 0.65,
         desc       = '零号研究所终极密室！必出图3终局神器（M134/喷火器/巴雷特）与 65% 超高大红率！',
@@ -190,7 +197,14 @@ TacticalDepth.VAULTS = {
 }
 
 TacticalDepth.LOOT_CARRIER = {
-    name           = '武装补给丧尸（满背物资）',
+    id             = 'loot_carrier',
+    name           = '武装补给丧尸',
+    unit_id_key    = 'zombie_loot_carrier',
+    material       = 'armor', mass = 1.6, body_radius = 48,
+    attack_dmg     = 10,
+    hearing_mult   = 0.5,
+    is_special     = true,
+    is_boss        = false,
     hp             = 720,
     armor          = 14,
     move_speed     = 395,

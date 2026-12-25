@@ -1,47 +1,49 @@
 --[[
-    战术投掷物系统（Throwable System v1.4）
+    投掷物
     ================================================================
-    4 种写实战术雷：
-    - 按 [B] 循环切换当前选中的投掷物类型，按 [V] 精准投出当前选中雷（避免紧急救人扔错雷！）
-    - 全量接入重装爆破手（+35%）与爆破专家强化卡（+35%）爆炸伤害加成
-    - 爆炸伤害按 Lua 穿甲公式后以 '真实' 伤害结算并开启原生飘字，同步累加街区警戒度 Heat！
+    [B] 切换，[V] 投出。kind 决定效果类别：
+      burst  落地执行 configs/world_laws.lua 的同名爆发（破片、燃烧、液氮、C4）
+      stun   震撼：眩晕、打断特感、救出被压制的队友
+      smoke  烟幕：遮挡感染者视线
+    爆发类的伤害、介质、声响和表现全部由世界法则给出。
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
 local Rarity             = require(ROOT .. 'configs.rarity')
 local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
-local Zombies            = require(ROOT .. 'configs.zombies')
 local State              = require(ROOT .. 'scripts.core.state')
+local City               = require(ROOT .. 'scripts.core.city')
+local Combat             = require(ROOT .. 'scripts.core.combat')
+local WorldSim           = require(ROOT .. 'scripts.core.world_sim')
 local HudBridge          = require(ROOT .. 'scripts.ui.hud_bridge')
 local NoiseSystem        = require(ROOT .. 'scripts.core.noise_system')
-local HeatSystem         = require(ROOT .. 'scripts.core.heat_system')
 
 local ThrowableSystem = {}
 
-local THROW_ORDER = { 'frag_grenade', 'flashbang', 'smoke_grenade', 'molotov' }
+local ORDER = ArmorAndThrowables.THROW_ORDER
+local DEFAULT_THROW_DIST = 520
 
----计算玩家当前的爆破伤害倍率（重装爆破手 + 爆破专家三选一）
+---角色与强化卡的爆破倍率
 ---@param pdata table?
 ---@return number
 function ThrowableSystem.get_explosive_mult(pdata)
-    if not pdata then return 1.0 end
-    local class_mult = (pdata.class_cfg and pdata.class_cfg.explosive_mult) or 1.0
-    local perk_mult = (pdata.perk_mods and pdata.perk_mods.explosive_mult) or 1.0
-    return class_mult * perk_mult
+    if not pdata then
+        return 1.0
+    end
+    return ((pdata.class_cfg and pdata.class_cfg.explosive_mult) or 1.0)
+        * ((pdata.perk_mods and pdata.perk_mods.explosive_mult) or 1.0)
 end
 
----给玩家增加一枚投掷物
 ---@param pdata table
 ---@param throw_id string
 ---@param count integer?
+---@return boolean
 function ThrowableSystem.add(pdata, throw_id, count)
-    local cfg = ArmorAndThrowables.get_throwable(throw_id)
-    if not cfg then
+    if not ArmorAndThrowables.get_throwable(throw_id) then
         return false
     end
-    pdata.throwables = pdata.throwables or {}
     pdata.throwables[throw_id] = (pdata.throwables[throw_id] or 0) + (count or 1)
-    if not pdata.selected_throwable or (pdata.throwables[pdata.selected_throwable] or 0) <= 0 then
+    if (pdata.throwables[pdata.selected_throwable] or 0) <= 0 then
         pdata.selected_throwable = throw_id
     end
     return true
@@ -51,44 +53,34 @@ end
 ---@param pdata table
 ---@return string?
 function ThrowableSystem.cycle(pdata)
-    pdata.throwables = pdata.throwables or {}
-    local cur = pdata.selected_throwable or THROW_ORDER[1]
-    local start_idx = 1
-    for i, tid in ipairs(THROW_ORDER) do
-        if tid == cur then
-            start_idx = i
-            break
+    local start = 1
+    for i, id in ipairs(ORDER) do
+        if id == pdata.selected_throwable then
+            start = i
         end
     end
-    for step = 1, #THROW_ORDER do
-        local idx = ((start_idx + step - 1) % #THROW_ORDER) + 1
-        local tid = THROW_ORDER[idx]
-        if (pdata.throwables[tid] or 0) > 0 then
-            pdata.selected_throwable = tid
-            local cfg = ArmorAndThrowables.get_throwable(tid)
-            HudBridge.notify(pdata.player, string.format(
-                '切换投掷物 → %s（剩余 %d 枚，按 V 投掷）',
-                Rarity.format(cfg.rarity, cfg.name), pdata.throwables[tid]
-            ))
-            return tid
+    for step = 1, #ORDER do
+        local id = ORDER[(start + step - 1) % #ORDER + 1]
+        if (pdata.throwables[id] or 0) > 0 then
+            pdata.selected_throwable = id
+            local cfg = ArmorAndThrowables.get_throwable(id)
+            HudBridge.notify(pdata.player, string.format('切换投掷物 → %s（剩余 %d 枚，按 V 投掷）',
+                Rarity.format(cfg.rarity, cfg.name), pdata.throwables[id]))
+            return id
         end
     end
     HudBridge.notify(pdata.player, '当前没有任何可用投掷物。')
     return nil
 end
 
----检查某个坐标是否正处于烟雾弹掩护区中
 ---@param point Point
 ---@return boolean
 function ThrowableSystem.is_in_smoke(point)
-    if not point or not State.active_smokes then
-        return false
-    end
     local now = y3.game.current_game_run_time()
-    for idx = #State.active_smokes, 1, -1 do
-        local s = State.active_smokes[idx]
+    for i = #State.active_smokes, 1, -1 do
+        local s = State.active_smokes[i]
         if now >= s.expire_at then
-            table.remove(State.active_smokes, idx)
+            table.remove(State.active_smokes, i)
         elseif point:get_distance_with(s.point) <= s.radius then
             return true
         end
@@ -96,144 +88,96 @@ function ThrowableSystem.is_in_smoke(point)
     return false
 end
 
----投出指定（或当前 B 键选中）的投掷物
+---@param point Point
+---@param radius number
+---@param duration number
+function ThrowableSystem.add_smoke(point, radius, duration)
+    State.active_smokes[#State.active_smokes + 1] = {
+        point = point, radius = radius, expire_at = y3.game.current_game_run_time() + duration,
+    }
+end
+
+---落点：C4 贴墙，其余优先砸向最近的敌人，没有敌人就往前扔
+local function pick_landing(pdata, cfg)
+    local origin = pdata.hero:get_point()
+    if cfg.aim == 'wall' then
+        local x, y = City.nearest_breachable(origin:get_x(), origin:get_y(), cfg.cast_range)
+        if x then
+            return y3.point.create(x, y, 0)
+        end
+        return origin
+    end
+    local target = Combat.visible_zombies(origin, cfg.cast_range, pdata.player, 1)[1]
+    if target then
+        return target.unit:get_point()
+    end
+    local rad = math.rad(pdata.hero:get_facing() or 0)
+    return City.open_point(origin:get_x() + math.cos(rad) * DEFAULT_THROW_DIST,
+        origin:get_y() + math.sin(rad) * DEFAULT_THROW_DIST)
+end
+
+---@type table<string, fun(pdata: table, cfg: table, point: Point)>
+local EFFECTS = {}
+
+function EFFECTS.burst(pdata, cfg, point)
+    WorldSim.burst(cfg.burst, point, {
+        source = Combat.source_of(pdata), scale = ThrowableSystem.get_explosive_mult(pdata),
+    })
+end
+
+function EFFECTS.stun(pdata, cfg, point)
+    State.world:each_entity(point:get_x(), point:get_y(), cfg.radius, function(e)
+        if e.zdata then
+            Combat.stun_zombie(e.zdata, cfg.stun_duration)
+        elseif e.pdata and e.pdata.alive and Combat.release_pin(e.pdata) then
+            HudBridge.broadcast(string.format('|cFF4ADE80%s 的震撼弹震开了猎手，救出 %s！|r',
+                HudBridge.display_name(pdata), HudBridge.display_name(e.pdata)))
+        end
+    end)
+end
+
+function EFFECTS.smoke(_, cfg, point)
+    ThrowableSystem.add_smoke(point, cfg.radius, cfg.duration)
+    HudBridge.broadcast(string.format('烟雾弹展开（%.0f 秒掩护）！趁机救人或突围登机！', cfg.duration))
+end
+
 ---@param pdata table
----@param throw_id string?
+---@param throw_id string? 不传则投当前选中的，选中的用完则取第一种还有的
 ---@return boolean
 function ThrowableSystem.throw(pdata, throw_id)
-    if not pdata.alive or pdata.downed or pdata.extracted or not pdata.hero then
+    if not State.ready(pdata) then
         return false
     end
-    pdata.throwables = pdata.throwables or {}
-
-    local chosen = throw_id
-    if not chosen then
-        local sel = pdata.selected_throwable
-        if sel and (pdata.throwables[sel] or 0) > 0 then
-            chosen = sel
-        else
-            for _, tid in ipairs(THROW_ORDER) do
-                if (pdata.throwables[tid] or 0) > 0 then
-                    chosen = tid
-                    pdata.selected_throwable = tid
-                    break
-                end
+    local chosen = throw_id or pdata.selected_throwable
+    if not throw_id and (pdata.throwables[chosen] or 0) <= 0 then
+        for _, id in ipairs(ORDER) do
+            if (pdata.throwables[id] or 0) > 0 then
+                chosen = id
+                pdata.selected_throwable = id
+                break
             end
         end
     end
-
-    if not chosen or (pdata.throwables[chosen] or 0) <= 0 then
-        HudBridge.notify(pdata.player, '当前没有可用的战术投掷物（手雷/震撼弹/烟雾弹/燃烧瓶）。')
+    if (pdata.throwables[chosen] or 0) <= 0 then
+        HudBridge.notify(pdata.player, '当前没有可用的战术投掷物。')
         return false
     end
 
     local cfg = ArmorAndThrowables.get_throwable(chosen)
-    if not cfg then
-        return false
-    end
-
+    local point = pick_landing(pdata, cfg)
     pdata.throwables[chosen] = pdata.throwables[chosen] - 1
-
-    -- 优先朝射程内最近敌人方向投掷，否则沿英雄当前面朝方向投出 520 距离
-    local origin = pdata.hero:get_point()
-    local target_pt = nil
-    local enemies = y3.selector.create()
-        :in_range(origin, cfg.cast_range)
-        :is_enemy(pdata.player)
-        :sort_type('由近到远')
-        :count(1)
-        :pick()
-    if enemies and enemies[1] and enemies[1]:is_alive() then
-        target_pt = enemies[1]:get_point()
-    else
-        local rad = math.rad(pdata.hero:get_facing() or 0)
-        target_pt = y3.point.create(origin:get_x() + math.cos(rad) * 520, origin:get_y() + math.sin(rad) * 520, 0)
-    end
-
     HudBridge.notify(pdata.player, string.format('投出 %s（剩余 %d）！', Rarity.format(cfg.rarity, cfg.name), pdata.throwables[chosen]))
-
-    local exp_mult = ThrowableSystem.get_explosive_mult(pdata)
+    HudBridge.play_sfx_3d(cfg.plant_sfx, point, true)
 
     y3.ltimer.wait(cfg.fuse_time, function()
         if State.ended then
             return
         end
-        HudBridge.play_sfx_3d(cfg.sfx, target_pt, true)
-        HudBridge.spawn_vfx(cfg.vfx, target_pt, { scale = 1.4, time = cfg.duration or 1.0 })
-        NoiseSystem.emit(target_pt, cfg.noise_radius, true)
-        if cfg.kind == 'damage' or cfg.kind == 'fire' then
-            HeatSystem.add_heat(target_pt, cfg.noise_radius, true, false)
-        end
-
-        if cfg.kind == 'damage' then
-            local now = y3.game.current_game_run_time()
-            local victims = y3.selector.create():in_range(target_pt, cfg.radius):is_enemy(pdata.player):pick()
-            for _, enemy in ipairs(victims) do
-                if enemy:is_alive() then
-                    local zdata = State.zombies[enemy:get_id()]
-                    local armor = (zdata and (zdata.armor or (zdata.cfg and zdata.cfg.armor))) or 0
-                    if zdata then zdata.last_hit_explosive = now end
-                    local dmg = Zombies.apply_armor(cfg.damage * exp_mult, armor, cfg.armor_pen or 0.5)
-                    pdata.hero:damage({ target = enemy, type = '真实', damage = dmg, text_type = '物理伤害', no_miss = true })
-                end
-            end
-
-        elseif cfg.kind == 'stun' then
-            local now = y3.game.current_game_run_time()
-            local victims = y3.selector.create():in_range(target_pt, cfg.radius):is_enemy(pdata.player):pick()
-            for _, enemy in ipairs(victims) do
-                if enemy:is_alive() then
-                    enemy:stop()
-                    local zdata = State.zombies[enemy:get_id()]
-                    if zdata then
-                        zdata.stunned_until = now + cfg.stun_duration
-                        zdata.last_skill_time = now -- 打断尖叫者与猎手技能冷却
-                    end
-                end
-            end
-            -- 震撼弹立即解救范围内被猎手扑倒压制的队友！
-            for _, ally in y3.util.sortPairs(State.players) do
-                if ally.alive and ally.hero and ally.pinned_until and ally.pinned_until > now then
-                    if ally.hero:get_point():get_distance_with(target_pt) <= cfg.radius then
-                        ally.pinned_until = 0
-                        HudBridge.broadcast(string.format('|cFF4ADE80%s 的震撼弹震开了猎手，救出 %s！|r',
-                            HudBridge.display_name(pdata), HudBridge.display_name(ally)))
-                    end
-                end
-            end
-
-        elseif cfg.kind == 'smoke' then
-            local now = y3.game.current_game_run_time()
-            State.active_smokes = State.active_smokes or {}
-            State.active_smokes[#State.active_smokes + 1] = {
-                point     = target_pt,
-                radius    = cfg.radius,
-                expire_at = now + cfg.duration,
-            }
-            HudBridge.broadcast(string.format('烟雾弹展开（%.0f 秒掩护）！趁机救人或突围登机！', cfg.duration))
-
-        elseif cfg.kind == 'fire' then
-            local ticks = math.floor(cfg.duration / 0.5)
-            local tick_dmg = cfg.dps * 0.5 * exp_mult
-            y3.ltimer.loop_count(0.5, ticks, function()
-                if State.ended or not pdata.hero then
-                    return
-                end
-                local now = y3.game.current_game_run_time()
-                local victims = y3.selector.create():in_range(target_pt, cfg.radius):is_enemy(pdata.player):pick()
-                for _, enemy in ipairs(victims) do
-                    if enemy:is_alive() then
-                        local zdata = State.zombies[enemy:get_id()]
-                        local armor = (zdata and (zdata.armor or (zdata.cfg and zdata.cfg.armor))) or 0
-                        if zdata then zdata.last_hit_explosive = now end
-                        local dmg = Zombies.apply_armor(tick_dmg, armor, cfg.armor_pen or 0.65)
-                        pdata.hero:damage({ target = enemy, type = '真实', damage = dmg, text_type = '物理伤害', no_miss = true })
-                    end
-                end
-            end)
-        end
+        HudBridge.play_sfx_3d(cfg.sfx, point, true)
+        HudBridge.spawn_vfx(cfg.vfx, point, { scale = 1.4, time = cfg.duration or 1.0 })
+        NoiseSystem.emit(point, cfg.noise_radius, true)
+        EFFECTS[cfg.kind](pdata, cfg, point)
     end)
-
     return true
 end
 
