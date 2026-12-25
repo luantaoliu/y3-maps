@@ -98,24 +98,29 @@ LIST.bring_all_forts = { phase = 'camp', run = function(p) StashAndLoadout.bring
 LIST.buy             = { phase = 'camp', run = function(p, arg) CampShop.buy_item(p, arg) end }
 LIST.welfare         = { phase = 'camp', run = function(p) CampShop.claim_welfare_kit(p) end }
 LIST.craft           = { phase = 'camp', run = function(p, arg) Base.craft(p, arg) end }
+LIST.build           = { phase = 'camp', run = function(p, arg) Base.build(p, arg) end }
+LIST.sell            = { phase = 'camp', run = function(p, arg) StashAndLoadout.sell_item(p, tonumber(arg) or 1) end }
+LIST.buy_bag         = { phase = 'camp', run = function(p, arg) LobbyMeta.buy_backpack(p, arg) end }
+LIST.unlock_gun      = { phase = 'camp', run = function(p, arg) LobbyMeta.unlock_gun_blueprint(p, arg) end }
+LIST.talent          = { phase = 'camp', run = function(p, arg) LobbyMeta.upgrade_talent(p, arg) end }
+LIST.upgrade         = { phase = 'camp', run = function(p, arg) CampShop.upgrade_hideout(p, arg) end }
+LIST.ready           = { phase = 'camp', run = function(p)
+    if Commands.on_toggle_ready then
+        Commands.on_toggle_ready(p)
+    end
+end }
 
 -- ============================================================================
--- 营地与养成
+-- 营地查询与商城（随时可查）
 -- ============================================================================
 
 LIST.base       = { run = function(p) Base.show(p) end }
-LIST.build      = { run = function(p, arg) Base.build(p, arg) end }
 LIST.shop       = { run = function(p) CampShop.print_shop(p) end }
 LIST.mall       = { run = function(p) PlatformStore.print_mall(p) end }
 LIST.open_shop  = { run = function(p, arg) PlatformStore.request_buy(p, arg) end }
 LIST.bp         = { run = function(p) PlatformStore.print_battlepass(p) end }
 LIST.lobby      = { run = function(p) LobbyMeta.print_lobby(p) end }
 LIST.stash      = { run = function(p) StashAndLoadout.print_stash(p) end }
-LIST.sell       = { run = function(p, arg) StashAndLoadout.sell_item(p, tonumber(arg) or 1) end }
-LIST.buy_bag    = { run = function(p, arg) LobbyMeta.buy_backpack(p, arg) end }
-LIST.unlock_gun = { run = function(p, arg) LobbyMeta.unlock_gun_blueprint(p, arg) end }
-LIST.talent     = { run = function(p, arg) LobbyMeta.upgrade_talent(p, arg) end }
-LIST.upgrade    = { run = function(p, arg) CampShop.upgrade_hideout(p, arg) end }
 
 -- ============================================================================
 -- 局内
@@ -165,7 +170,7 @@ end }
 LIST.help = { run = function(p)
     HudBridge.notify(p.player, 'Q切枪 R换弹 F交互 G摆工事 V投掷 B换投掷物 C技能 K插板 U道具 H用药 T分弹/滤芯 X撤离 1/2/3强化')
     HudBridge.notify(p.player, 'Z停火 Shift潜行 空格集火或瞄准物件 M路线 E机关 J机炮扫射 L白磷 Y加守 N撤离')
-    HudBridge.notify(p.player, '-bag -equip -attach -give -deploy -drop -safe -base -shop -mall -bp，队长 -map 1~3 -mode -seed 六位数字 -lock_loot')
+    HudBridge.notify(p.player, '-bag -equip -attach -give -deploy -drop -safe -base -shop -mall -bp -ready，队长 -map 1~3 -mode -seed 六位数字 -lock_loot')
 end }
 
 -- ============================================================================

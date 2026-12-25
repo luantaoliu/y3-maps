@@ -36,7 +36,7 @@ end
 ---@param opts table { players, physics, saves }
 function Mock.install(opts)
     local M = {
-        clock = 0, seq = 0, units = {}, players = {}, events = {}, keys = {}, messages = {}, ui = {},
+        clock = 0, seq = 0, units = {}, players = {}, events = {}, keys = {}, messages = {}, ui = {}, ui_visible = {}, ui_clicks = {},
         saves = opts.saves or {}, playing = {}, loops_started = 0, sounds = 0, particles = 0, collisions = 0,
         destructibles = 0, live_destructibles = 0, projectiles = 0,
     }
@@ -278,10 +278,24 @@ function Mock.install(opts)
         point = strict({ create = M.point }, 'y3.point'),
         unit = strict({ create_unit = function(...) return M.create_unit(...) end }, 'y3.unit'),
         ui = strict({ get_ui = function(player, path)
-            return { set_text = function(_, text)
-                assert(type(text) == 'string')
-                M.ui[player.get_id() .. ':' .. path] = text
-            end }
+            local key = player.get_id() .. ':' .. path
+            return {
+                set_text = function(_, text)
+                    assert(type(text) == 'string')
+                    M.ui[key] = text
+                end,
+                set_visible = function(_, visible)
+                    assert(type(visible) == 'boolean')
+                    M.ui_visible[key] = visible
+                end,
+                set_button_enable = function(_, enabled)
+                    assert(type(enabled) == 'boolean')
+                end,
+                add_fast_event = function(_, ev, cb)
+                    assert(type(ev) == 'string' and type(cb) == 'function')
+                    M.ui_clicks[key] = cb
+                end,
+            }
         end }, 'y3.ui'),
         sound = strict({ play = play, play_3d = function(player, id, pt, o)
             assert(pt.x)
@@ -401,6 +415,12 @@ function Mock.install(opts)
     end
     function M.chat(text, i)
         M.fire('玩家-发送消息', { player = M.players[i or 1], str1 = text })
+    end
+    function M.click_ui(path, i)
+        local key = (i or 1) .. ':' .. path
+        local cb = M.ui_clicks[key]
+        assert(cb, '未绑定 UI 点击事件: ' .. key)
+        cb(nil, { player = M.players[i or 1] })
     end
     function M.start()
         M.fire('游戏-初始化', {})

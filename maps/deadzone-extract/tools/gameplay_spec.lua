@@ -998,6 +998,32 @@ CASES['旧存档升级'] = function()
     assert(profile.first_clears['1'] and not profile.first_clears['2'], '首通记录折算错误')
 end
 
+CASES['大厅UI准备发车与整备期权限'] = function()
+    math.randomseed(1)
+    local M = Mock.install({ players = 2 })
+    require('scripts.main')
+    local State = require('scripts.core.state')
+    M.start()
+    local p1, p2 = State.players[1], State.players[2]
+    assert(M.ui_visible['1:deadzone_lobby'] == true, '开局未显示大厅界面')
+
+    p1.profile.cash = 10000
+    M.click_ui('deadzone_lobby.page_talents.btn_talent_vitality', 1)
+    assert(p1.profile.talents.vitality == 1, '点击天赋按钮未升级')
+
+    M.click_ui('deadzone_lobby.btn_ready', 1)
+    assert(not State.started, '单人准备不应直接发车')
+    M.click_ui('deadzone_lobby.btn_ready', 2)
+    assert(State.started, '全员准备后未立即发车')
+    assert(M.ui_visible['1:deadzone_lobby'] == false, '发车后未隐藏大厅界面')
+
+    local cash_before = p1.profile.cash
+    M.chat('-talent vitality', 1)
+    M.chat('-buy_bag assault_pack', 1)
+    M.chat('-unlock_gun m4a1', 1)
+    assert(p1.profile.cash == cash_before and p1.profile.talents.vitality == 1, '局内不应允许调用整备期养成指令')
+end
+
 -- ============================================================================
 
 local name = ...

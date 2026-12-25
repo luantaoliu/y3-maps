@@ -16,6 +16,8 @@ local State = {
     started            = false,
     ended              = false,
     elapsed_sec        = 0,
+    lobby_left_sec     = 0,
+    lobby_ready        = {},         -- { [pid] = true } 整备期准备就绪表
     phase              = 'day', -- 'day' | 'dusk' | 'night' | 'failed'
     human_count        = 1,
 

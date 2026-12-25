@@ -9,7 +9,7 @@
 
 local GameBalance = {
     debug_commands = false,
-    lobby_seconds = 20,
+    lobby_seconds = 45,
     overtime_seconds = 90,
     overtime_limit = 2,
     vote_seconds = 8,

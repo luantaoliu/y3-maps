@@ -17,6 +17,8 @@ local HudBridge        = require(ROOT .. 'scripts.ui.hud_bridge')
 
 local PlatformStore = {}
 
+PlatformStore.on_store_updated = nil
+
 ---@type table<integer, table<string, integer>> pid -> { sku_id = count }
 local mock_owned = {}
 
@@ -361,6 +363,7 @@ function PlatformStore.mock_purchase(pdata, sku_id)
     mock_owned[pid] = mock_owned[pid] or {}
     mock_owned[pid][sku_id] = (mock_owned[pid][sku_id] or 0) + 1
     PlatformStore.apply_player_perks(pdata)
+    if PlatformStore.on_store_updated then PlatformStore.on_store_updated(pdata) end
     HudBridge.play_sfx_2d('ui_purchase', pdata.player)
     HudBridge.notify(pdata.player, string.format(
         '|cFFFACC15【本地模拟充值成功】已激活 %s（¥%d）— %s|r',
@@ -389,6 +392,7 @@ function PlatformStore.start()
         local pdata = State.get_player(player:get_id())
         if not pdata then return end
         PlatformStore.apply_player_perks(pdata)
+        if PlatformStore.on_store_updated then PlatformStore.on_store_updated(pdata) end
         HudBridge.play_sfx_2d('ui_purchase', player)
         HudBridge.notify(player, '|cFFFACC15【KK 平台商品实时到账！】相关特权、战令奖励与扩容已立即生效！|r')
     end)

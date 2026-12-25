@@ -333,6 +333,7 @@ EditorIDs.sfx = {
 
 -- 6. UI 控件路径映射（在 Y3 UI 编辑器里拼好界面后填写，未绑定时自动走文本提示）
 EditorIDs.ui = {
+    lobby_root         = 'deadzone_lobby',
     root_hud           = 'deadzone_hud',
     txt_time_phase     = 'deadzone_hud.top_bar.txt_time',
     txt_extract_info   = 'deadzone_hud.top_bar.txt_extract',
