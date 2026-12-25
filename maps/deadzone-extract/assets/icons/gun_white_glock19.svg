@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a222d"/>
+      <stop offset="100%" stop-color="#0c1016"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="14" fill="url(#bg)" stroke="#D6DCE5" stroke-width="4"/>
+  <path d="M28 52 L88 52 L88 64 L54 64 L48 92 L32 90 L38 64 L28 64 Z" fill="#D6DCE5" fill-opacity="0.9"/>
+  <text x="64" y="114" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#D6DCE5">GLOCK 19</text>
+</svg>

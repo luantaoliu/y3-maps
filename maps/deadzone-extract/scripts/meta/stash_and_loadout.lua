@@ -1,0 +1,153 @@
+--[[
+    营地永久实物仓库与大背包出征配装系统（Stash & Loadout）
+    ================================================================
+    核心策略循环：
+    - 【发育局】：把局内搜刮的防爆墙、自动炮台、加特林、枪械、护甲带出撤离，
+      全部以实物形式永久囤进营地仓库（最多 60 格），不强制变现！
+    - 【总攻过关局】：换上紫/金大背包（20~30 格），用 -bring 或 -bring_all_forts
+      把前几局攒的整套炮台和防护墙一次性全背进图，在撤离点搭成铜墙铁壁硬刚最后一波！
+]]
+
+local ROOT = (...):match('^(.*)scripts%.') or ''
+local Rarity          = require(ROOT .. 'configs.rarity')
+local MetaUnlocks     = require(ROOT .. 'configs.meta_unlocks')
+local Weapons         = require(ROOT .. 'configs.weapons')
+local Fortifications  = require(ROOT .. 'configs.fortifications')
+local HudBridge       = require(ROOT .. 'scripts.ui.hud_bridge')
+local InventorySystem = require(ROOT .. 'scripts.core.inventory_system')
+local WeaponSystem    = require(ROOT .. 'scripts.core.weapon_system')
+local ArmorSystem     = require(ROOT .. 'scripts.core.armor_system')
+local ArchiveSystem   = require(ROOT .. 'scripts.meta.archive_system')
+local PlatformStore   = require(ROOT .. 'scripts.meta.platform_store')
+
+local StashAndLoadout = {}
+
+---计算玩家当前有效的总背包格数（大背包基础格 + 工事挂点 + 角色加成 + 天赋扩容 + 避难所携行挂具）
+---@param pdata table
+---@return integer total_slots
+function StashAndLoadout.recalc_bag_limit(pdata)
+    local prof = pdata.profile or {}
+    local bp = MetaUnlocks.get_backpack(prof.equipped_backpack or 'canvas_sling')
+    local ccfg = MetaUnlocks.get_character(prof.selected_char or 'assault')
+    local mob_lv = (prof.talents and prof.talents.mobility) or 0
+    local talent_extra = math.floor(mob_lv / 3)
+    local char_extra = (ccfg.bonuses and ccfg.bonuses.bonus_bag_slots) or 0
+    local rig_extra = math.max(0, ((prof.tactical_rig_level or 1) - 1) * 2)
+
+    local total = bp.slots + (bp.fort_extra_slots or 0) + char_extra + talent_extra + rig_extra
+    pdata.bag_limit = total
+    return total
+end
+
+---查看营地永久仓库清单（指令 -stash）
+---@param pdata table
+function StashAndLoadout.print_stash(pdata)
+    local prof = pdata.profile or {}
+    local stash = prof.stash_items or {}
+    local bp = MetaUnlocks.get_backpack(prof.equipped_backpack or 'canvas_sling')
+    local cap = PlatformStore.get_stash_limit(pdata)
+    HudBridge.notify(pdata.player, string.format(
+        '=== 营地永久实物仓库 (%d/%d) | 资金 $%d | 当前背包：%s (%d/%d格) ===',
+        #stash, cap, prof.cash or 0, Rarity.format(bp.rarity, bp.name), #pdata.bag, pdata.bag_limit
+    ))
+    HudBridge.notify(pdata.player, '指令：-bring <序号> 取出带进图 | -bring_all_forts 一键装满全部墙和炮台 | -sell <序号> 卖掉换钱')
+    for i, item in ipairs(stash) do
+        HudBridge.notify(pdata.player, string.format(
+            '  [仓%d] %s（估值 $%d）', i, InventorySystem.describe_item(item), item.value or 0
+        ))
+    end
+end
+
+---从仓库取出一件实物装备/工事装入当前大背包或直接穿戴（指令 -bring <idx>）
+---@param pdata table
+---@param stash_idx integer
+---@return boolean
+function StashAndLoadout.bring_item(pdata, stash_idx)
+    local prof = pdata.profile
+    if not prof or not prof.stash_items or not prof.stash_items[stash_idx] then
+        HudBridge.notify(pdata.player, '仓库中不存在该编号物品。')
+        return false
+    end
+
+    local item = prof.stash_items[stash_idx]
+    if item.kind == 'weapon' then
+        if not WeaponSystem.equip(pdata, item.id, nil, true, item.attachments) then return false end
+        table.remove(prof.stash_items, stash_idx)
+    elseif item.kind == 'armor' then
+        ArmorSystem.equip(pdata, item.id)
+        table.remove(prof.stash_items, stash_idx)
+    else
+        local ok = InventorySystem.add_item(pdata, {
+            kind = item.kind, id = item.id, value = item.value, owner_pid = pdata.player_id,
+        })
+        if not ok then
+            return false
+        end
+        table.remove(prof.stash_items, stash_idx)
+    end
+
+    ArchiveSystem.save_profile(pdata.player, prof)
+    HudBridge.notify(pdata.player, '|cFF4ADE80已从仓库取出出征：|r' .. InventorySystem.describe_item(item))
+    return true
+end
+
+---【总攻神技】一键把仓库囤的所有防爆墙、炮台、地雷、弹药箱装入大背包一次性带进图！
+---@param pdata table
+---@return integer loaded_count
+function StashAndLoadout.bring_all_forts(pdata)
+    local prof = pdata.profile
+    if not prof or not prof.stash_items then
+        return 0
+    end
+    local loaded = 0
+    for i = #prof.stash_items, 1, -1 do
+        local item = prof.stash_items[i]
+        if item.kind == 'fort' then
+            if #pdata.bag >= pdata.bag_limit then
+                break
+            end
+            local ok = InventorySystem.add_item(pdata, {
+                kind = 'fort', id = item.id, value = item.value, owner_pid = pdata.player_id,
+            })
+            if ok then
+                table.remove(prof.stash_items, i)
+                loaded = loaded + 1
+            end
+        end
+    end
+    ArchiveSystem.save_profile(pdata.player, prof)
+    if loaded > 0 then
+        HudBridge.notify(pdata.player, string.format(
+            '|cFFFACC15【全装总攻就绪！】已一次性从仓库装入 %d 件防爆墙/自动炮台进背包（当前 %d/%d 格）！|r',
+            loaded, #pdata.bag, pdata.bag_limit
+        ))
+    else
+        HudBridge.notify(pdata.player, '仓库里暂无囤积的工事，或当前背包已满（建议在首页升级更大背包！）。')
+    end
+    return loaded
+end
+
+---手动把仓库里的某件物品变现换成营地金币（用于首页解锁角色/天赋/蓝图）
+---@param pdata table
+---@param stash_idx integer
+---@return boolean
+function StashAndLoadout.sell_item(pdata, stash_idx)
+    local prof = pdata.profile
+    if not prof or not prof.stash_items or not prof.stash_items[stash_idx] then
+        return false
+    end
+    local item = prof.stash_items[stash_idx]
+    local scav_lv = (prof.talents and prof.talents.scavenger) or 0
+    local price = math.floor((item.value or 200) * (1.0 + scav_lv * 0.05))
+    table.remove(prof.stash_items, stash_idx)
+    prof.cash = (prof.cash or 0) + price
+    ArchiveSystem.save_profile(pdata.player, prof)
+    HudBridge.play_sfx_2d('ui_purchase', pdata.player)
+    HudBridge.notify(pdata.player, string.format(
+        '|cFFFACC15已出售 %s，获得营地金币 +$%d（当前余额 $%d）|r',
+        InventorySystem.describe_item(item), price, prof.cash
+    ))
+    return true
+end
+
+return StashAndLoadout

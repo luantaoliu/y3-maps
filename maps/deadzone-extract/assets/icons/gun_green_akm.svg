@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a222d"/>
+      <stop offset="100%" stop-color="#0c1016"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="14" fill="url(#bg)" stroke="#4ADE80" stroke-width="4"/>
+  <path d="M16 58 L38 56 L42 50 L94 50 L94 58 L72 58 L76 80 L64 82 L60 62 L44 62 L38 80 L24 78 L30 64 L16 68 Z" fill="#4ADE80" fill-opacity="0.9"/>
+  <text x="64" y="114" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#4ADE80">AKM</text>
+</svg>

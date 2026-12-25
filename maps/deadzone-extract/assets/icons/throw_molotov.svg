@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a222d"/>
+      <stop offset="100%" stop-color="#0c1016"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="14" fill="url(#bg)" stroke="#38BDF8" stroke-width="4"/>
+  <path d="M58 24 H70 V42 L82 58 V94 H46 V58 L58 42 Z M64 14 L74 22 L64 28 L54 22 Z" fill="#38BDF8" fill-opacity="0.9"/>
+  <text x="64" y="114" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#38BDF8">燃烧瓶</text>
+</svg>

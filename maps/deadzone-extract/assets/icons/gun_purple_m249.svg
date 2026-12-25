@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a222d"/>
+      <stop offset="100%" stop-color="#0c1016"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="14" fill="url(#bg)" stroke="#C084FC" stroke-width="4"/>
+  <path d="M14 54 L38 50 L92 48 L114 54 L114 60 L88 62 L86 84 L58 84 L56 64 L42 64 L36 80 L24 80 L28 64 L14 68 Z" fill="#C084FC" fill-opacity="0.9"/>
+  <text x="64" y="114" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#C084FC">M249 SAW</text>
+</svg>

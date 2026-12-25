@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a222d"/>
+      <stop offset="100%" stop-color="#0c1016"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="14" fill="url(#bg)" stroke="#EF4444" stroke-width="4"/>
+  <path d="M28 32 H100 V92 H28 Z M38 44 H90 V54 H38 Z M42 68 H62 V78 H42 Z M76 68 A6 6 0 1 0 88 68 A6 6 0 1 0 76 68" fill="#EF4444" fill-opacity="0.9"/>
+  <text x="64" y="114" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#EF4444">黑匣子</text>
+</svg>

@@ -1,0 +1,1305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="data:,">
+<title>《死城撤离》俯视角战术搜打撤 · 试玩原型</title>
+<style>
+  :root {
+    --panel: rgba(14, 18, 24, 0.90);
+    --panel-solid: #11161e;
+    --border: rgba(148, 163, 184, 0.26);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --common: #d6dce5;
+    --uncommon: #4ade80;
+    --rare: #38bdf8;
+    --epic: #c084fc;
+    --legendary: #facc15;
+    --red: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #06080b; color: var(--text);
+    width: 100vw; height: 100vh; overflow: hidden; user-select: none;
+  }
+  #gameCanvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  .hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .click { pointer-events: auto; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 7px; backdrop-filter: blur(6px);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+  }
+
+  /* 顶部精简战术条 */
+  .top-wrap {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .toolbar {
+    display: flex; gap: 5px; padding: 4px 10px; border-radius: 99px;
+    background: rgba(12,16,22,0.94); border: 1px solid var(--border); align-items: center;
+  }
+  .pill {
+    border: none; background: transparent; color: var(--muted);
+    padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .pill.active { background: #2563eb; color: #fff; }
+  .pill.warn { color: #fbbf24; border: 1px solid rgba(251,191,36,0.35); }
+  .status-strip {
+    display: flex; align-items: center; gap: 14px; padding: 6px 14px; font-size: 12px; font-weight: 700;
+  }
+  .banner {
+    display: none; max-width: 540px; padding: 7px 14px; border-radius: 6px;
+    background: rgba(127,29,29,0.92); border: 1px solid #f87171;
+    font-size: 12px; font-weight: 700; color: #fff; text-align: center;
+  }
+  .banner.show { display: block; }
+
+  /* 左上：自身状态（血量/护甲/体力翻滚/负重）+ 1名可指挥战术队友 */
+  .left-top { position: absolute; top: 12px; left: 12px; width: 242px; display: flex; flex-direction: column; gap: 6px; }
+  .stat-card { padding: 8px 10px; }
+  .row-b { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; margin-bottom: 3px; }
+  .bar { height: 6px; background: #1e293b; border-radius: 3px; overflow: hidden; margin-bottom: 4px; }
+  .bar > div { height: 100%; transition: width 0.1s; }
+  .sub { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
+
+  /* 右上：迷你战术小地图 + 警戒度 + 按钮 */
+  .right-top { position: absolute; top: 12px; right: 12px; width: 230px; display: flex; flex-direction: column; gap: 6px; }
+  #minimap { width: 230px; height: 145px; border-radius: 7px; border: 1px solid var(--border); background: #0a0e14; display: block; }
+  .mini-box { padding: 7px 10px; }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .btn {
+    background: rgba(30,41,59,0.92); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px; font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .btn:hover { background: #2563eb; border-color: #60a5fa; color: #fff; }
+
+  /* 左下：快捷工事/投掷物 + 操作说明 */
+  .left-bottom { position: absolute; bottom: 12px; left: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .slots { display: flex; gap: 6px; }
+  .slot {
+    width: 64px; height: 62px; padding: 5px; position: relative; cursor: pointer;
+    display: flex; flex-direction: column; justify-content: space-between; align-items: center; text-align: center;
+  }
+  .slot:hover { border-color: #60a5fa; }
+  .skey { position: absolute; top: 3px; left: 4px; font-size: 9px; font-weight: 800; color: #94a3b8; background: rgba(0,0,0,0.65); padding: 1px 4px; border-radius: 3px; }
+  .sname { font-size: 10px; font-weight: 700; margin-top: 13px; }
+  .scnt { font-size: 10px; color: var(--muted); }
+
+  /* 右下：鸭科夫风格枪械信息 + 弹匣 + 3槽配件 */
+  .right-bottom { position: absolute; bottom: 12px; right: 12px; width: 344px; }
+  .wcard { padding: 10px 12px; border-left: 4px solid var(--rare); }
+  .att-row { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; margin: 6px 0; }
+  .att { font-size: 10px; padding: 4px; border-radius: 4px; text-align: center; cursor: pointer; background: rgba(15,23,42,0.9); border: 1px solid var(--border); color: var(--muted); }
+  .att.on { border-color: #38bdf8; color: #e0f2fe; background: rgba(56,189,248,0.18); font-weight: 700; }
+
+  /* 鸭科夫灵魂：逐格放大镜鉴定搜箱 & 背包/安全箱管理弹窗 */
+  .loot-modal {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(5, 8, 12, 0.72); z-index: 30; pointer-events: auto;
+  }
+  .loot-modal.open { display: flex; }
+  .loot-box {
+    width: 780px; max-width: 94vw; background: var(--panel-solid);
+    border: 1px solid rgba(148,163,184,0.34); border-radius: 10px; padding: 16px;
+  }
+  .loot-cols { display: grid; grid-template-columns: 1fr 1.15fr; gap: 14px; margin-top: 10px; }
+  .inv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 6px; }
+  .cell {
+    min-height: 70px; background: rgba(15,23,42,0.92); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px; display: flex; flex-direction: column; justify-content: space-between;
+    cursor: pointer; position: relative; transition: border-color 0.15s;
+  }
+  .cell:hover { border-color: #60a5fa; }
+  .cell.searching { border-style: dashed; border-color: #fbbf24; cursor: wait; align-items: center; justify-content: center; }
+  .cell.empty { opacity: 0.32; cursor: default; }
+  .cell-t { font-size: 11px; font-weight: 700; line-height: 1.25; }
+  .cell-s { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; }
+  .r-common { border-left: 3px solid var(--common); }
+  .r-uncommon { border-left: 3px solid var(--uncommon); }
+  .r-rare { border-left: 3px solid var(--rare); }
+  .r-epic { border-left: 3px solid var(--epic); }
+  .r-legendary { border-left: 3px solid var(--legendary); }
+  .r-red { border-left: 3px solid var(--red); background: rgba(85, 14, 14, 0.55); box-shadow: 0 0 12px rgba(239,68,68,0.28); }
+  .spin {
+    width: 18px; height: 18px; border: 2px solid #475569; border-top-color: #facc15;
+    border-radius: 50%; animation: sp 0.7s linear infinite; margin-bottom: 4px;
+  }
+  @keyframes sp { to { transform: rotate(360deg); } }
+
+  .hint-bar {
+    position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%);
+    padding: 5px 14px; border-radius: 99px; font-size: 11px;
+    background: rgba(12,16,22,0.85); border: 1px solid var(--border); color: #e2e8f0;
+  }
+
+  #report { margin:auto; background:#10171d; border:1px solid #40515d; color:#e2e8f0; width:min(570px,94vw); padding:28px; border-radius:12px; }
+  #report::backdrop { background:#03080dda; backdrop-filter:blur(5px); }
+  #report h2 { margin:12px 0 6px; font-size:26px; }
+  #report p { font-size:13px; line-height:1.8; color:#b4c2d1; }
+  #report small { font:600 11px monospace; letter-spacing:2px; color:#82d8c0; }
+  #report button { cursor:pointer; color:inherit; font:inherit; border:1px solid #354452; background:#19232c; border-radius:6px; padding:12px; }
+  #report button:enabled:hover { border-color:#73c8af; }
+  #report button:disabled { color:#92a0af; cursor:default; }
+  #report .launch { width:100%; background:#8be1bd; color:#10241d; font-weight:700; }
+  #facilities { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:20px 0; font-size:13px; }
+  #facilities button { text-align:left; }
+  #facilities span { display:block; margin-top:6px; font-size:11px; color:#a9b8c5; }
+  #facilities .built { border-left:3px solid #8be1bd; color:#8be1bd; }
+  #decision { position:fixed; left:50%; bottom:118px; transform:translateX(-50%); z-index:20; padding:13px 20px; font-size:14px; color:#ffe8b8; border-color:#c79544; }
+  #decision button { margin-left:12px; }
+  .hint-bar { bottom:84px; left:12px; transform:none; max-width:calc(100vw - 392px); white-space:normal; line-height:1.7; }
+  .toolbar {white-space:nowrap}
+  @media(max-width:1110px){.top-wrap{top:168px}.hint-bar{display:none}}
+</style>
+</head>
+<body>
+<dialog id="report" oncancel="event.preventDefault()">
+  <small>DEADZONE  /  归队简报</small>
+  <h2 id="outcome"></h2><p id="summary"></p>
+  <div id="facilities"></div>
+  <button class="launch" onclick="loadMap(G.mapId)">再次出发</button>
+</dialog>
+<div id="decision" class="panel" hidden><span id="offer"></span><button class="btn" onclick="decide(true)">Y 加守</button><button class="btn" onclick="decide(false)">N 撤离</button></div>
+<canvas id="gameCanvas"></canvas>
+
+<div class="hud">
+  <!-- 顶部 -->
+  <div class="top-wrap">
+    <div class="toolbar click">
+      <span style="font-size:11px;color:#94a3b8;margin-right:3px">战区:</span>
+      <button class="pill active" id="m1" onclick="loadMap(1)">图01 郊区街区</button>
+      <button class="pill" id="m2" onclick="loadMap(2)">图02 暗黑港口地铁</button>
+      <button class="pill" id="m3" onclick="loadMap(3)">图03 零号毒雾研究所</button>
+      <span style="color:#475569">|</span>
+      <button class="pill warn" onclick="toggleAllyMode()">🎖️ 队友: <span id="allyModeTxt">跟随掩护(C)</span></button>
+      <button class="pill" id="sfxBtn" onclick="toggleAudio()" style="color:#4ade80">🔊 音效开</button>
+    </div>
+
+    <div class="panel status-strip">
+      <span id="uiTime" style="font-size:15px">00:00</span>
+      <span id="uiObj" style="color:#7dd3fc">进屋搜刮箱子[F]逐格鉴定 → 带墙/炮台去撤离区[X]呼救</span>
+      <span id="uiExtra" style="color:#facc15">带出估值 $0</span>
+    </div>
+    <div class="banner" id="uiBanner"></div>
+  </div>
+
+  <!-- 左上：单兵硬核状态（血量/护甲/体力翻滚/负重） -->
+  <div class="left-top">
+    <div class="panel stat-card">
+      <div class="row-b"><span>幸存者（你）</span><span id="uiWeight" style="color:#4ade80">负重 4.2 / 25kg</span></div>
+      <div class="bar"><div id="hpBar" style="width:100%;background:#22c55e"></div></div>
+      <div class="bar" style="height:4px"><div id="armBar" style="width:100%;background:#38bdf8"></div></div>
+      <div class="bar" style="height:4px"><div id="staBar" style="width:100%;background:#facc15"></div></div>
+      <div class="sub"><span id="hpTxt">HP 120/120</span><span id="armTxt">2级甲 100%</span><span>Space翻滚</span></div>
+    </div>
+    <div class="panel stat-card">
+      <div class="row-b"><span>战术队友 · 掩护手</span><span id="allyState" style="color:#38bdf8">跟随看背后</span></div>
+      <div class="bar"><div id="allyHp" style="width:100%;background:#22c55e"></div></div>
+      <div class="sub"><span>按 [C] 切换跟随 / 原地架枪</span><span id="allyGun">MP5SD 消音</span></div>
+    </div>
+  </div>
+
+  <!-- 右上：小地图 + 警戒度 + 背包/枪库按钮 -->
+  <div class="right-top">
+    <canvas id="minimap" width="230" height="145"></canvas>
+    <div class="panel mini-box">
+      <div class="row-b"><span>📡 街区声音警戒度</span><span id="uiHeat" style="color:#4ade80">0%</span></div>
+      <div class="bar" style="margin-bottom:2px"><div id="heatBar" style="width:0%;background:linear-gradient(90deg,#22c55e,#f59e0b,#ef4444)"></div></div>
+      <div class="sub"><span>消音/慢走压警戒，响枪引邻屋丧尸</span></div>
+    </div>
+    <div class="btn-row click">
+      <button class="btn" onclick="openInventory(null)">🎒 背包/安全箱(Tab)</button>
+      <button class="btn" onclick="openGunRack()">🔫 试玩分级枪库</button>
+    </div>
+  </div>
+
+  <div class="hint-bar" id="hintBar">
+    <b>WASD</b>移动 · <b>鼠标瞄准 + 左键开火</b> · <b>Space</b>战术翻滚 · <b>F</b>进屋搜箱(逐格鉴定)/合闸 · <b>R</b>换弹 · <b>G</b>防爆墙 · <b>E</b>炮台 · <b>X</b>呼救撤离
+  </div>
+
+  <!-- 左下：战术快捷键 -->
+  <div class="left-bottom">
+    <div class="slots click" id="quickSlots"></div>
+  </div>
+
+  <!-- 右下：枪械卡 + 3 槽实时改装 -->
+  <div class="right-bottom click">
+    <div class="panel wcard" id="wCard">
+      <div class="row-b">
+        <span id="wName" style="font-size:15px;color:var(--uncommon)">[绿] AKM 突击步枪</span>
+        <span id="wCal" style="font-size:10px;color:var(--muted)">7.62×39mm</span>
+      </div>
+      <div class="row-b" style="align-items:baseline;margin:2px 0">
+        <div><span id="wMag" style="font-size:26px;font-weight:900">30</span> <span id="wMagMax" style="font-size:12px;color:var(--muted)">/ 30</span></div>
+        <span id="wNoise" style="font-size:11px;color:#fb923c">🔊 枪声 1550</span>
+      </div>
+      <div class="att-row">
+        <div class="att" id="a-muzzle" onclick="toggleAtt('muzzle')">枪口：消音器(-55%声)</div>
+        <div class="att" id="a-mag" onclick="toggleAtt('mag')">弹匣：扩容弹鼓</div>
+        <div class="att" id="a-optic" onclick="toggleAtt('optic')">瞄具：激光(+准度)</div>
+      </div>
+      <div class="sub">
+        <span id="wSub">副武器 [Q]：[绿] USP-S 战术消音手枪</span>
+        <span style="color:#60a5fa;cursor:pointer;font-weight:700" onclick="swapWeapon()">切枪[Q] ↻</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 鸭科夫核心交互：左侧容器逐格放大镜鉴定 + 右侧个人背包与安全箱 -->
+<div class="loot-modal" id="lootModal">
+  <div class="loot-box">
+    <div class="row-b" style="font-size:15px;padding-bottom:8px;border-bottom:1px solid var(--border)">
+      <span id="lootTitle">📦 正在翻找物资箱（搜箱时无法开枪，按 Esc / F 或移动随时中断！）</span>
+      <button class="btn" onclick="closeLoot()">关闭 [Esc]</button>
+    </div>
+    <div class="loot-cols">
+      <div>
+        <div class="row-b"><span id="crateSub" style="color:#facc15">容器内物品（逐格鉴定中...）</span><span style="font-size:10px;color:#94a3b8">点击已鉴定物品收入背包</span></div>
+        <div class="inv-grid" id="crateGrid"></div>
+      </div>
+      <div>
+        <div class="row-b"><span style="color:#4ade80">🔒 安全箱（团灭保底 100%，点背包大红可转入）</span><span id="safeCap">0/2</span></div>
+        <div class="inv-grid" id="safeGrid" style="margin-bottom:10px"></div>
+        <div class="row-b"><span>🎒 战术背包（点击装备/使用，右键丢弃腾格子）</span><span id="bagCap">0/9</span></div>
+        <div class="inv-grid" id="bagGrid"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 分级枪库试射弹窗 -->
+<div class="loot-modal" id="gunModal">
+  <div class="loot-box">
+    <div class="row-b" style="font-size:15px;padding-bottom:8px;border-bottom:1px solid var(--border)">
+      <span>🔫 写实分级枪械测试架（白/绿/蓝/紫/金绝不换皮，选枪直接装主武器试射！）</span>
+      <button class="btn" onclick="document.getElementById('gunModal').classList.remove('open')">关闭</button>
+    </div>
+    <div class="inv-grid" id="gunRackGrid" style="grid-template-columns:repeat(3,1fr);margin-top:10px"></div>
+  </div>
+</div>
+
+<script>
+// ==================== 1. WebAudio 写实枪声引擎 ====================
+let audioCtx = null, audioOn = true;
+function ensureAudio() {
+  if (!audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+function toggleAudio() {
+  audioOn = !audioOn;
+  const b = document.getElementById('sfxBtn');
+  b.textContent = audioOn ? '🔊 音效开' : '🔇 音效关';
+  b.style.color = audioOn ? '#4ade80' : '#94a3b8';
+}
+function playShotSFX(style, supp) {
+  if (!audioOn) return; ensureAudio(); if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const dur = supp ? 0.055 : (style==='barrett'||style==='gl' ? 0.34 : (style==='shotgun' ? 0.22 : 0.11));
+  const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i=0;i<d.length;i++) d[i] = (Math.random()*2-1) * Math.exp(-i/(d.length*(style==='barrett'?0.34:0.2)));
+  const src = audioCtx.createBufferSource(); src.buffer = buf;
+  const f = audioCtx.createBiquadFilter(), g = audioCtx.createGain();
+  if (supp) { f.type='bandpass'; f.frequency.value=1500; f.Q.value=1.8; g.gain.setValueAtTime(0.12,now); g.gain.exponentialRampToValueAtTime(0.001,now+dur); }
+  else if (style==='barrett') { f.type='lowpass'; f.frequency.setValueAtTime(1600,now); f.frequency.exponentialRampToValueAtTime(120,now+dur); g.gain.setValueAtTime(0.45,now); g.gain.exponentialRampToValueAtTime(0.001,now+dur); }
+  else if (style==='shotgun'||style==='gl') { f.type='lowpass'; f.frequency.setValueAtTime(920,now); f.frequency.exponentialRampToValueAtTime(160,now+dur); g.gain.setValueAtTime(0.36,now); g.gain.exponentialRampToValueAtTime(0.001,now+dur); }
+  else if (style==='pistol') { f.type='highpass'; f.frequency.value=950; g.gain.setValueAtTime(0.2,now); g.gain.exponentialRampToValueAtTime(0.001,now+dur); }
+  else { f.type='bandpass'; f.frequency.value = style==='akm'?650:1100; f.Q.value=0.8; g.gain.setValueAtTime(0.26,now); g.gain.exponentialRampToValueAtTime(0.001,now+dur); }
+  src.connect(f); f.connect(g); g.connect(audioCtx.destination); src.start(now);
+  if (!supp) {
+    const osc = audioCtx.createOscillator(), og = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(style==='barrett'?125:(style==='shotgun'?155:210), now);
+    osc.frequency.exponentialRampToValueAtTime(34, now+0.09);
+    og.gain.setValueAtTime(style==='barrett'?0.38:0.2, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now+0.1);
+    osc.connect(og); og.connect(audioCtx.destination); osc.start(now); osc.stop(now+0.11);
+  }
+}
+function playDing(high=false) {
+  if (!audioOn) return; ensureAudio(); if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+  osc.type = 'sine'; osc.frequency.setValueAtTime(high?880:520, now);
+  if (high) osc.frequency.exponentialRampToValueAtTime(1320, now+0.18);
+  g.gain.setValueAtTime(0.16, now); g.gain.exponentialRampToValueAtTime(0.001, now+0.22);
+  osc.connect(g); g.connect(audioCtx.destination); osc.start(now); osc.stop(now+0.24);
+}
+
+// ==================== 2. 分级枪械与物品定义 ====================
+const RCOL = { common:'#d6dce5', uncommon:'#4ade80', rare:'#38bdf8', epic:'#c084fc', legendary:'#facc15', red:'#ef4444' };
+const RTAG = { common:'白', uncommon:'绿', rare:'蓝', epic:'紫', legendary:'金', red:'大红' };
+
+const GUNS = {
+  glock19:  { id:'glock19',  name:'格洛克19', rarity:'common', cal:'9×19mm', dmg:24, pellets:1, rpm:360, mag:15, reload:1.3, spread:0.04, pen:0.08, pierce:1, noise:900, sound:'pistol', supp:false, w:1.2, val:450 },
+  r870:     { id:'r870',     name:'雷明顿870 霰弹', rarity:'common', cal:'12 Gauge', dmg:18, pellets:6, rpm:75, mag:6, reload:2.2, spread:0.20, pen:0.12, pierce:1, kb:18, noise:1850, sound:'shotgun', supp:false, w:3.4, val:850 },
+  usps:     { id:'usps',     name:'USP-S 消音手枪', rarity:'uncommon', cal:'.45 消音', dmg:34, pellets:1, rpm:320, mag:12, reload:1.3, spread:0.025, pen:0.15, pierce:1, noise:360, sound:'pistol', supp:true, w:1.4, val:1600 },
+  akm:      { id:'akm',      name:'AKM 突击步枪', rarity:'uncommon', cal:'7.62×39mm', dmg:34, pellets:1, rpm:520, mag:30, reload:2.1, spread:0.065, pen:0.30, pierce:1, noise:1550, sound:'akm', supp:false, w:3.6, val:2400 },
+  mp5sd:    { id:'mp5sd',    name:'MP5SD 整体消音', rarity:'rare', cal:'9mm 消音', dmg:26, pellets:1, rpm:700, mag:30, reload:1.7, spread:0.04, pen:0.20, pierce:1, noise:400, sound:'pistol', supp:true, w:2.8, val:4400 },
+  m4a1:     { id:'m4a1',     name:'M4A1 战术卡宾', rarity:'rare', cal:'5.56×45mm', dmg:32, pellets:1, rpm:680, mag:30, reload:1.8, spread:0.035, pen:0.32, pierce:1, noise:1450, sound:'rifle', supp:false, w:3.2, val:5200 },
+  hk416:    { id:'hk416',    name:'HK416A5 特战步枪', rarity:'epic', cal:'5.56×45mm', dmg:40, pellets:1, rpm:740, mag:30, reload:1.6, spread:0.025, pen:0.44, pierce:1, noise:1500, sound:'rifle', supp:false, w:3.3, val:11500 },
+  aa12:     { id:'aa12',     name:'AA-12 全自动霰弹', rarity:'epic', cal:'12G 弹鼓', dmg:18, pellets:7, rpm:200, mag:20, reload:2.6, spread:0.21, pen:0.26, pierce:1, kb:20, noise:2050, sound:'shotgun', supp:false, w:4.8, val:12200 },
+  m249:     { id:'m249',     name:'M249 班用轻机枪', rarity:'epic', cal:'5.56mm 弹链', dmg:34, pellets:1, rpm:760, mag:100, reload:3.6, spread:0.07, pen:0.38, pierce:2, noise:2000, sound:'akm', supp:false, w:7.2, val:13000 },
+  scar_h:   { id:'scar_h',   name:'SCAR-H 重型步枪', rarity:'legendary', cal:'7.62×51mm', dmg:64, pellets:1, rpm:560, mag:25, reload:1.8, spread:0.025, pen:0.60, pierce:2, noise:1750, sound:'akm', supp:false, w:4.0, val:26000 },
+  as_val:   { id:'as_val',   name:'AS VAL 传说消音', rarity:'legendary', cal:'9×39mm 消音', dmg:46, pellets:1, rpm:780, mag:30, reload:1.7, spread:0.025, pen:0.68, pierce:2, noise:420, sound:'pistol', supp:true, w:2.9, val:28000 },
+  barrett:  { id:'barrett',  name:'巴雷特 M82A1 重狙', rarity:'legendary', cal:'.50 BMG', dmg:380, pellets:1, rpm:52, mag:10, reload:3.0, spread:0.005, pen:0.92, pierce:5, kb:30, noise:2600, sound:'barrett', supp:false, w:9.5, val:32000 },
+  m32_gl:   { id:'m32_gl',   name:'M32A1 榴弹(图2)', rarity:'legendary', cal:'40mm 高爆', dmg:360, pellets:1, rpm:85, mag:6, reload:3.1, spread:0.04, pen:0.75, pierce:1, aoe:95, noise:2500, sound:'gl', supp:false, w:6.0, val:33000 },
+  m134:     { id:'m134',     name:'M134 火神(图3)', rarity:'legendary', cal:'7.62 六管', dmg:30, pellets:1, rpm:1100, mag:200, reload:4.0, spread:0.08, pen:0.55, pierce:2, noise:2600, sound:'akm', supp:false, w:10.5, val:38000 },
+};
+
+const LOOT_ITEMS = [
+  { kind:'valuable', id:'canned', name:'军用罐头箱', rarity:'common', w:1.2, val:420 },
+  { kind:'valuable', id:'radio',  name:'加密步话机', rarity:'uncommon', w:0.8, val:1200 },
+  { kind:'valuable', id:'watch',  name:'劳力士军表', rarity:'rare', w:0.3, val:4200 },
+  { kind:'valuable', id:'gpu',    name:'军工火控计算卡', rarity:'epic', w:1.1, val:12500 },
+  { kind:'valuable', id:'gold',   name:'央行金条箱', rarity:'legendary', w:4.5, val:24000 },
+  { kind:'valuable', id:'blackbox',name:'零号实验室黑匣子', rarity:'red', w:2.4, val:52000 },
+  { kind:'valuable', id:'serum',  name:'完美抗体母液罐', rarity:'red', w:1.6, val:68000 },
+  { kind:'fort', id:'wall',   name:'防爆防护墙', rarity:'uncommon', w:3.5, val:900 },
+  { kind:'fort', id:'turret', name:'自动机枪炮台', rarity:'rare', w:4.8, val:3200 },
+  { kind:'med',  id:'medkit', name:'野战急救箱', rarity:'uncommon', w:1.0, val:600 },
+  { kind:'throw',id:'frag',   name:'M67 破片手雷', rarity:'uncommon', w:0.6, val:650 },
+];
+
+// ==================== 3. 真实室内建筑房间地图（有门洞、墙体遮挡视线与子弹！） ====================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const mCanvas = document.getElementById('minimap');
+const mCtx = mCanvas.getContext('2d');
+let W = window.innerWidth, H = window.innerHeight;
+function resize(){ W = window.innerWidth; H = window.innerHeight; canvas.width = W; canvas.height = H; }
+window.addEventListener('resize', resize); resize();
+
+const WORLD = { w: 1920, h: 1280 };
+let G = null, cam = { x: 0, y: 0 }, mouse = { x: W/2, y: H/2, down: false };
+
+// 辅助生成带门洞的四面墙房间（让玩家真正“探头进屋搜房间”！）
+function makeRoom(x, y, w, h, doorSide, label, zone) {
+  const t = 14, d = 66, walls = [];
+  if (doorSide === 'south') {
+    walls.push({x, y, w, h:t}, {x, y, w:t, h}, {x:x+w-t, y, w:t, h});
+    walls.push({x, y:y+h-t, w:(w-d)/2, h:t}, {x:x+(w+d)/2, y:y+h-t, w:(w-d)/2, h:t});
+  } else if (doorSide === 'north') {
+    walls.push({x, y:y+h-t, w, h:t}, {x, y, w:t, h}, {x:x+w-t, y, w:t, h});
+    walls.push({x, y, w:(w-d)/2, h:t}, {x:x+(w+d)/2, y, w:(w-d)/2, h:t});
+  } else if (doorSide === 'west') {
+    walls.push({x, y, w, h:t}, {x, y:y+h-t, w, h:t}, {x:x+w-t, y, w:t, h});
+    walls.push({x, y, w:t, h:(h-d)/2}, {x, y:y+(h+d)/2, w:t, h:(h-d)/2});
+  } else {
+    walls.push({x, y, w, h:t}, {x, y:y+h-t, w, h:t}, {x, y, w:t, h});
+    walls.push({x:x+w-t, y, w:t, h:(h-d)/2}, {x:x+w-t, y:y+(h+d)/2, w:t, h:(h-d)/2});
+  }
+  return { x, y, w, h, label, zone, walls };
+}
+
+function makeCrateItems(zone, mapId) {
+  const n = 3 + Math.floor(Math.random()*2);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    let it;
+    const r = Math.random();
+    if (r < (zone==='red' ? 0.16 : (zone==='yellow'?0.04:0.01))) {
+      it = { ...LOOT_ITEMS[Math.random()<0.5?5:6] };
+    } else if (r < 0.34) {
+      const gunPool = zone==='red'
+        ? (mapId===3 ? ['hk416','scar_h','as_val','barrett','m134'] : (mapId===2 ? ['hk416','scar_h','m32_gl','m249'] : ['hk416','aa12','m249','scar_h']))
+        : (zone==='yellow' ? ['akm','mp5sd','m4a1','hk416'] : ['glock19','r870','usps','akm']);
+      const g = GUNS[gunPool[Math.floor(Math.random()*gunPool.length)]];
+      it = { kind:'gun', id:g.id, name:g.name, rarity:g.rarity, w:g.w, val:g.val };
+    } else if (r < 0.62) {
+      it = { ...(Math.random()<0.55 ? LOOT_ITEMS[7] : LOOT_ITEMS[8]) };
+    } else {
+      const idx = zone==='red' ? (2 + Math.floor(Math.random()*3)) : Math.floor(Math.random()*4);
+      it = { ...LOOT_ITEMS[idx] };
+    }
+    it.identified = false;
+    it.searchTime = it.rarity==='red' ? 1.15 : (it.rarity==='legendary' ? 0.95 : 0.55);
+    out.push(it);
+  }
+  return out;
+}
+
+// 网页试玩记录独立于 Y3。
+const camp = {cash:0, built:[]};
+const plans = [
+  ['clinic','医疗站','多带一份急救箱',5000],
+  ['storage','仓储中心','背包增加 3 格',8000],
+  ['shop','工程车间','多带一座机枪塔',12000],
+  ['lab','实验室','对暴君伤害增加 15%',18000]
+];
+let canSave = true;
+try {
+  const data = JSON.parse(localStorage.getItem('deadzone.web.v13'));
+  if (data && Number.isFinite(data.cash) && Array.isArray(data.built)) {
+    camp.cash = data.cash; camp.built = data.built;
+  }
+} catch { canSave = false; }
+function report() {
+  try { localStorage.setItem('deadzone.web.v13', JSON.stringify(camp)); } catch { canSave=false; }
+  document.getElementById('summary').textContent = G.result + '  ·  营地余额 $' + camp.cash.toLocaleString()
+    + (canSave ? '  ·  本机试玩存档' : '  ·  仅本次有效');
+  const list = document.getElementById('facilities');
+  list.replaceChildren();
+  for (const [id,name,effect,cost] of plans) {
+    const built = camp.built.includes(id);
+    const btn = document.createElement('button');
+    btn.disabled = built || camp.cash < cost;
+    btn.className = built ? 'built' : '';
+    btn.textContent = name + (built ? '  ✓ 已建' : '  $' + cost.toLocaleString());
+    const desc = document.createElement('span');
+    desc.textContent = effect; btn.append(desc);
+    btn.onclick = () => {
+      if (camp.built.includes(id) || camp.cash < cost) return;
+      camp.cash -= cost; camp.built.push(id); report();
+    };
+    list.append(btn);
+  }
+}
+function finish(won) {
+  if (G.result) return;
+  mouse.down=false; closeLoot();
+  document.getElementById('gunModal').classList.remove('open');
+  document.getElementById('decision').hidden=true;
+  const mult = won ? 1+G.extract.extra*0.5 : 1;
+  const items = won ? G.safeBox.concat(G.bag) : G.safeBox;
+  const money = Math.floor(items.reduce((n,it)=>n+it.val,0)*mult);
+  camp.cash += money;
+  G.result = (won ? '带出收益 ×'+mult : '安全箱保底')+'  +$'+money.toLocaleString();
+  document.getElementById('outcome').textContent = won ? '成功撤离' : '行动失败';
+  report(); document.getElementById('report').showModal();
+}
+function decide(hold) {
+  const ex = G.extract;
+  if (!ex.voting || G.result) return;
+  ex.voting=false; document.getElementById('decision').hidden=true;
+  if (!hold) { ex.left=0; return; }
+  ex.extra++; ex.left=24; ex.wave=1;
+  for (let i=0;i<ex.extra;i++) spawnZombie(ex.x-330,ex.y+i*36,'tyrant',true);
+  for (let i=0;i<9;i++) spawnZombie(ex.x-350,ex.y-80+i*20,i%3?'runner':'riot',true);
+  showBanner('加守 24 秒 · 暴君来袭，带出倍率 ×'+(1+ex.extra*0.5));
+}
+function loadMap(mapId) {
+  if (G) clearTimeout(G.bannerTimer);
+  document.getElementById('report').close();
+  document.getElementById('decision').hidden=true;
+  document.getElementById('allyModeTxt').textContent='跟随掩护(C)';
+  document.getElementById('allyState').textContent='跟随看背后';
+  mouse.down=false; cam.x=cam.y=0; if (G) closeLoot();
+  [1,2,3].forEach(i => document.getElementById('m'+i).classList.toggle('active', i===mapId));
+  const rooms = [
+    makeRoom(260, 140, 260, 210, 'south', '便利店 (绿区)', 'green'),
+    makeRoom(260, 860, 280, 220, 'north', '外围民宅 (绿区)', 'green'),
+    makeRoom(740, 160, 320, 240, 'south', mapId===2?'港口变电站 (黄区)':'警察局武器库 (黄区)', 'yellow'),
+    makeRoom(740, 820, 330, 250, 'north', mapId===3?'P4 生化冷库 (红区)':'市立急救医院 (黄区)', mapId===3?'red':'yellow'),
+    makeRoom(1280, 160, 320, 260, 'west', mapId===3?'零号核心金库 (红区)':'军事补给金库 (红区)', 'red'),
+  ];
+  const walls = [];
+  rooms.forEach(r => walls.push(...r.walls));
+  // 撤离点隧道掩体墙（方便玩家用防爆墙直接堵住路口！）
+  walls.push({x:1380,y:760,w:18,h:110},{x:1380,y:990,w:18,h:110});
+
+  const crates = [
+    { x:360, y:210, name:'便利店货架', zone:'green',  items:makeCrateItems('green',mapId) },
+    { x:410, y:960, name:'民宅储物箱', zone:'green',  items:makeCrateItems('green',mapId) },
+    { x:900, y:240, name:'警局军械箱', zone:'yellow', items:makeCrateItems('yellow',mapId) },
+    { x:890, y:950, name:'医院物资柜', zone:mapId===3?'red':'yellow', items:makeCrateItems(mapId===3?'red':'yellow',mapId) },
+    { x:1460,y:260, name:'红区加密保险箱', zone:'red', items:makeCrateItems('red',mapId) },
+    { x:1520,y:340, name:'红区军用武器箱', zone:'red', items:makeCrateItems('red',mapId) },
+  ];
+
+  const switches = mapId===2 ? [
+    { x: 890, y: 310, on:false, label:'配电箱 #1' },
+    { x: 910, y: 900, on:false, label:'配电箱 #2' },
+  ] : [];
+
+  G = {
+    mapId, time:0, heat:0,
+    toxic: mapId===3, filterLeft: mapId===3 ? 180 : 0,
+    powerOn:0, powerReq: mapId===2 ? 2 : 0,
+    rooms, walls, crates, switches,
+    extract: { extra:0, voting:false, x: 1620, y: 930, r: 84, stage:'idle', left:0, total:0, wave:0, name: mapId===2?'地下地铁站台(装甲列车)':'南郊撤离停机坪' },
+    player: {
+      x: 160, y: 620, r: 12, hp: 120, maxHp: 120, armor: 100, maxArmor: 100,
+      stamina: 100, rollLeft: 0, rollVx: 0, rollVy: 0, angle: 0,
+      weapons: [ { ...GUNS[mapId===1?'akm':(mapId===2?'m4a1':'hk416')], curMag:30 }, { ...GUNS['usps'], curMag:12 } ],
+      slot: 0, reloadLeft: 0, nextFire: 0,
+      atts: { muzzle:false, mag:false, optic:false },
+    },
+    ally: { x: 125, y: 660, r: 12, hp: 120, maxHp: 120, angle: 0, mode:'follow', holdX:125, holdY:660, nextFire:0, gun: GUNS['mp5sd'] },
+    bag: [
+      { kind:'fort', id:'wall', name:'防爆防护墙', rarity:'uncommon', w:3.5, val:900 },
+      { kind:'fort', id:'wall', name:'防爆防护墙', rarity:'uncommon', w:3.5, val:900 },
+      { kind:'fort', id:'turret', name:'自动机枪炮台', rarity:'rare', w:4.8, val:3200 },
+      { kind:'med', id:'medkit', name:'野战急救箱', rarity:'uncommon', w:1.0, val:600 },
+      { kind:'throw', id:'frag', name:'M67 破片手雷', rarity:'uncommon', w:0.6, val:650 },
+    ],
+    bagLimit: 9,
+    safeBox: [], safeLimit: 2,
+    zombies: [], forts: [], bullets: [], particles: [], rings: [],
+    openCrate: null, lootTimer: 0,
+    keys: {}, bannerTimer: null,
+  };
+
+  if (camp.built.includes('clinic')) G.bag.push({...LOOT_ITEMS[9]});
+  if (camp.built.includes('shop')) G.bag.push({...LOOT_ITEMS[8]});
+  if (camp.built.includes('storage')) G.bagLimit+=3;
+  const cache = crates[2+Math.floor(Math.random()*(crates.length-2))];
+  cache.items.push({kind:'cargo',id:'case',name:'军用黄金箱 · 减速15% · 不可保底',rarity:'legendary',w:4,val:80000,searchTime:1.5});
+  cache.name += ' · 黄金';
+  G.ground = buildStreet();
+  // 按房间精准放置少量高威胁驻守丧尸（绝不无脑满屏乱刷！）
+  const zSeeds = [
+    [420,270,'walker'], [320,250,'walker'], [390,940,'walker'],
+    [840,290,'riot'], [960,250,'walker'], [910,330,'runner'],
+    [840,920,'walker'], [970,960,'boomer'], [1020,620,'walker'],
+    [1380,240,'riot'], [1480,310,'boomer'], [1430,290,'runner'], [1200,560,'walker']
+  ];
+  zSeeds.forEach(([x,y,t]) => spawnZombie(x,y,t,false));
+
+  if (mapId===3) { spawnZombie(1410,310,'tyrant'); G.zombies.at(-1).gatekeeper=true; }
+  renderGunCard(); renderQuickSlots(); renderGunRack();
+  showBanner(mapId===2 ? '⚡ 图02暗黑地铁：探头清房、拉通 2 座配电箱呼叫装甲列车！' : (mapId===3 ? '☣ 图03毒雾研究所：先击杀东北金库的守门暴君，急救箱可延长滤芯时间！' : '🎯 小地图橙点藏有黄金，携带会减速。靠近箱子按 F，按住 Shift 潜行，Tab 管理背包。'), 5000);
+}
+
+function spawnZombie(x, y, type='walker', alerted=false) {
+  const d = {
+    walker: { name:'行尸', hp:95,  spd:68,  r:11, col:'#84cc16', dmg:16, arm:0 },
+    runner: { name:'疾跑', hp:70,  spd:128, r:10, col:'#a3e635', dmg:20, arm:0 },
+    riot:   { name:'防爆警尸',hp:240, spd:58, r:13, col:'#60a5fa', dmg:24, arm:24 },
+    boomer: { name:'自爆胖子',hp:180, spd:60, r:15, col:'#22c55e', dmg:22, arm:4, boom:true },
+    tyrant: { name:'暴君', hp:1400,spd:72,  r:22, col:'#ef4444', dmg:42, arm:30, boss:true },
+  }[type] || { name:'行尸', hp:95, spd:68, r:11, col:'#84cc16', dmg:16, arm:0 };
+  if (G.mapId===1 && G.extract.stage==='hold' && !G.extract.extra && d.boss) {
+    d.hp=950; d.arm=20;
+  }
+  const target = alerted && G.extract.stage==='hold' ? G.extract : {x,y};
+  G.zombies.push({ x, y, type, ...d, maxHp:d.hp, alerted, tx:target.x, ty:target.y, atkCd:0 });
+}
+
+function showBanner(msg, ms=4000) {
+  const el = document.getElementById('uiBanner');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(G.bannerTimer);
+  G.bannerTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+// 碰撞与视线遮挡工具（真枪战必须有墙体阻挡！）
+function rectCircleCollide(rx, ry, rw, rh, cx, cy, cr) {
+  const nx = Math.max(rx, Math.min(cx, rx + rw));
+  const ny = Math.max(ry, Math.min(cy, ry + rh));
+  const dx = cx - nx, dy = cy - ny;
+  return (dx*dx + dy*dy) < (cr*cr);
+}
+function moveWithWalls(ent, dx, dy) {
+  const nx = Math.max(20, Math.min(WORLD.w-20, ent.x + dx));
+  let hitX = false;
+  for (const w of G.walls) if (rectCircleCollide(w.x,w.y,w.w,w.h, nx, ent.y, ent.r)) { hitX = true; break; }
+  if (!hitX) ent.x = nx;
+  const ny = Math.max(20, Math.min(WORLD.h-20, ent.y + dy));
+  let hitY = false;
+  for (const w of G.walls) if (rectCircleCollide(w.x,w.y,w.w,w.h, ent.x, ny, ent.r)) { hitY = true; break; }
+  if (!hitY) ent.y = ny;
+}
+function pointInAnyWall(x, y) {
+  for (const w of G.walls) if (x>=w.x && x<=w.x+w.w && y>=w.y && y<=w.y+w.h) return true;
+  return false;
+}
+function hasLineOfSight(x1, y1, x2, y2) {
+  const dist = Math.hypot(x2-x1, y2-y1);
+  const steps = Math.max(4, Math.ceil(dist / 16));
+  for (let i=1; i<steps; i++) {
+    const t = i/steps;
+    if (pointInAnyWall(x1 + (x2-x1)*t, y1 + (y2-y1)*t)) return false;
+  }
+  return true;
+}
+
+// ==================== 4. 枪械有效属性、手动开火与配件 ====================
+function getActiveGun() {
+  const base = G.player.weapons[G.player.slot];
+  const supp = base.supp || G.player.atts.muzzle;
+  return {
+    ...base, supp,
+    magMax: G.player.atts.mag ? Math.round(base.mag * 1.45) : base.mag,
+    spread: base.spread * (G.player.atts.optic ? 0.65 : 1),
+    pen: Math.min(0.95, base.pen + (G.player.atts.optic ? 0.12 : 0)),
+    noise: Math.round(base.noise * (G.player.atts.muzzle && !base.supp ? 0.45 : 1)),
+  };
+}
+function toggleAtt(k) { G.player.atts[k] = !G.player.atts[k]; renderGunCard(); }
+function swapWeapon() { G.player.slot = G.player.slot===0?1:0; G.player.reloadLeft = 0; renderGunCard(); }
+function toggleAllyMode() {
+  const a = G.ally;
+  a.mode = a.mode==='follow' ? 'hold' : 'follow';
+  a.holdX = a.x; a.holdY = a.y;
+  document.getElementById('allyModeTxt').textContent = a.mode==='follow' ? '跟随掩护(C)' : '原地架枪(C)';
+  document.getElementById('allyState').textContent = a.mode==='follow' ? '跟随看背后' : '原地架枪警戒';
+}
+
+function fireManual() {
+  const p = G.player, gun = getActiveGun();
+  if (G.openCrate || p.reloadLeft > 0 || p.nextFire > 0 || p.rollLeft > 0) return;
+  if (p.weapons[p.slot].curMag <= 0) { startReload(); return; }
+
+  p.weapons[p.slot].curMag--;
+  p.nextFire = 60 / gun.rpm;
+  playShotSFX(gun.sound, gun.supp);
+
+  const ang = p.angle;
+  G.particles.push({ x:p.x+Math.cos(ang)*16, y:p.y+Math.sin(ang)*16, vx:0, vy:0, r:gun.supp?4:10, col:gun.supp?'#94a3b8':'#fde047', life:0.07, maxLife:0.07 });
+  for (let i=0; i<(gun.pellets||1); i++) {
+    const a = ang + (Math.random()-0.5)*gun.spread*2;
+    G.bullets.push({
+      x: p.x+Math.cos(a)*15, y: p.y+Math.sin(a)*15, vx: Math.cos(a)*860, vy: Math.sin(a)*860,
+      dmg: gun.dmg, pen: gun.pen, pierce: gun.pierce||1, kb: gun.kb||0, aoe: gun.aoe||0,
+      hits: new Set(), col: RCOL[gun.rarity], life: 0.65
+    });
+  }
+  // 真实声音波纹：响枪会穿过墙壁惊动隔壁房间丧尸！消音枪不会！
+  G.rings.push({ x:p.x, y:p.y, r:10, maxR: gun.noise * 0.25, alpha: gun.supp?0.2:0.45, col: gun.supp?'#4ade80':'#fbbf24' });
+  G.zombies.forEach(z => { if (Math.hypot(z.x-p.x, z.y-p.y) < gun.noise * 0.30) { z.alerted = true; z.tx = p.x; z.ty = p.y; } });
+  if (G.extract.stage !== "idle") return;
+  G.heat = Math.min(100, G.heat + (gun.supp ? 0.35 : gun.noise * 0.0024));
+  if (G.heat >= 100) {
+    G.heat = 35; showBanner('🚨 街区枪声过大（警戒 100%）！附近街区游荡丧尸正循声包抄！');
+    for (let i=0;i<7;i++) spawnZombie(p.x+(Math.random()<0.5?-360:360), p.y+(Math.random()-0.5)*300, i%3===0?'runner':'walker', true);
+  }
+  renderGunCard();
+}
+
+function startReload() {
+  const p = G.player, gun = getActiveGun();
+  if (p.reloadLeft > 0 || p.weapons[p.slot].curMag >= gun.magMax) return;
+  p.reloadLeft = gun.reload; renderGunCard();
+}
+
+// ==================== 5. 鸭科夫灵魂：逐格“转圈鉴定”搜箱 & 背包安全箱 ====================
+function openInventory(crate) {
+  if (crate && G.player.rollLeft>0) return;
+  G.openCrate = crate;
+  G.lootTimer = 0;
+  document.getElementById('lootTitle').textContent = crate
+    ? `📦 正在翻找【${crate.name}】（搜箱时无法开枪！移动或按 Esc 随时中断）`
+    : '🎒 战术背包与安全箱管理（点击大红转入安全箱，点击枪械直接换装）';
+  document.getElementById('crateSub').textContent = crate ? `容器：${crate.name}（自动逐格鉴定中...）` : '未打开物资箱（靠近屋里箱子按 F 翻找）';
+  document.getElementById('lootModal').classList.add('open');
+  renderLootModal();
+}
+function closeLoot() { G.openCrate = null; document.getElementById('lootModal').classList.remove('open'); }
+
+function takeFromCrate(idx) {
+  if (!G.openCrate) return;
+  const it = G.openCrate.items[idx];
+  if (!it || !it.identified) return;
+  // 大红若安全箱有空位，自动锁入安全箱！
+  if (it.rarity === 'red' && G.safeBox.length < G.safeLimit) {
+    G.safeBox.push(it); G.openCrate.items.splice(idx, 1);
+    playDing(true); showBanner(`🔥 【大红入安全箱！】${it.name} ($${it.val.toLocaleString()}) 团灭也不掉！`);
+  } else if (G.bag.length < G.bagLimit) {
+    G.bag.push(it); G.openCrate.items.splice(idx, 1); playDing(false);
+  } else {
+    showBanner('🎒 背包已满！右键点击背包里的低价物品丢弃腾出格子！');
+  }
+  renderLootModal(); renderQuickSlots();
+}
+
+function clickBagItem(idx, isRightClick) {
+  const it = G.bag[idx]; if (!it) return;
+  if (isRightClick) { G.bag.splice(idx, 1); renderLootModal(); renderQuickSlots(); return; }
+  if (it.kind === 'gun') {
+    const old = G.player.weapons[G.player.slot];
+    G.player.weapons[G.player.slot] = { ...GUNS[it.id], curMag: GUNS[it.id].mag };
+    G.bag[idx] = { kind:'gun', id:old.id, name:old.name, rarity:old.rarity, w:old.w, val:old.val };
+    renderGunCard(); renderLootModal(); return;
+  }
+  if (it.kind === 'valuable' && G.safeBox.length < G.safeLimit) {
+    G.safeBox.push(it); G.bag.splice(idx, 1); playDing(true); renderLootModal(); return;
+  }
+  if (it.kind === 'med') {
+    G.player.hp = Math.min(G.player.maxHp, G.player.hp + 70);
+    G.bag.splice(idx, 1); renderLootModal(); renderQuickSlots(); return;
+  }
+}
+
+function renderLootModal() {
+  const cg = document.getElementById('crateGrid');
+  if (!G.openCrate) { cg.innerHTML = '<div class="cell empty"></div>'.repeat(6); }
+  else {
+    cg.innerHTML = G.openCrate.items.map((it, i) => it.identified
+      ? `<div class="cell r-${it.rarity}" onclick="takeFromCrate(${i})"><div class="cell-t" style="color:${RCOL[it.rarity]}">[${RTAG[it.rarity]}] ${it.name}</div><div class="cell-s"><span>$${it.val.toLocaleString()}</span><span>${it.w}kg</span></div></div>`
+      : `<div class="cell searching"><div class="spin"></div><span style="font-size:10px;color:#fbbf24">鉴定中...</span></div>`
+    ).join('') + (G.openCrate.items.length===0 ? '<div class="cell empty" style="grid-column:span 3;align-items:center;justify-content:center;font-size:11px">箱子已翻空</div>' : '');
+  }
+  document.getElementById('safeCap').textContent = `${G.safeBox.length}/${G.safeLimit}`;
+  document.getElementById('safeGrid').innerHTML = Array.from({length:G.safeLimit}, (_, i) => {
+    const it = G.safeBox[i];
+    return it ? `<div class="cell r-${it.rarity}"><div class="cell-t" style="color:${RCOL[it.rarity]}">[${RTAG[it.rarity]}] ${it.name}</div><div class="cell-s"><span>🔒保底</span><span>$${it.val.toLocaleString()}</span></div></div>`
+              : '<div class="cell empty" style="align-items:center;justify-content:center;font-size:10px">安全箱空位</div>';
+  }).join('');
+  document.getElementById('bagCap').textContent = `${G.bag.length}/${G.bagLimit}`;
+  document.getElementById('bagGrid').innerHTML = Array.from({length:G.bagLimit}, (_, i) => {
+    const it = G.bag[i];
+    return it ? `<div class="cell r-${it.rarity}" onclick="clickBagItem(${i},false)" oncontextmenu="event.preventDefault();clickBagItem(${i},true)"><div class="cell-t" style="color:${RCOL[it.rarity]}">[${RTAG[it.rarity]}] ${it.name}</div><div class="cell-s"><span>$${it.val.toLocaleString()}</span><span>${it.w}kg</span></div></div>`
+              : '<div class="cell empty"></div>';
+  }).join('');
+}
+
+function openGunRack() { document.getElementById('gunModal').classList.add('open'); }
+function renderGunRack() {
+  document.getElementById('gunRackGrid').innerHTML = Object.values(GUNS).map(g => `
+    <div class="cell r-${g.rarity}" onclick="equipTestGun('${g.id}')">
+      <div class="cell-t" style="color:${RCOL[g.rarity]}">[${RTAG[g.rarity]}] ${g.name}</div>
+      <div class="cell-s"><span>${g.cal}</span><span>声${g.noise}${g.supp?'🔇':''}</span></div>
+    </div>`).join('');
+}
+function equipTestGun(id) {
+  G.player.weapons[G.player.slot] = { ...GUNS[id], curMag: GUNS[id].mag };
+  document.getElementById('gunModal').classList.remove('open');
+  renderGunCard();
+}
+
+// ==================== 6. 交互、工事、投掷物与撤离 ====================
+function countBag(id) { return G.bag.filter(x => x.id === id).length; }
+function consumeBag(id) { const idx = G.bag.findIndex(x => x.id === id); if (idx>=0){ G.bag.splice(idx,1); renderQuickSlots(); return true; } return false; }
+
+function interactF() {
+  if (G.openCrate) { closeLoot(); return; }
+  const p = G.player;
+  for (const sw of G.switches) {
+    if (!sw.on && Math.hypot(sw.x-p.x, sw.y-p.y) < 70) {
+      sw.on = true; G.powerOn++; playDing(true);
+      showBanner(`⚡ ${sw.label} 已合闸供电 (${G.powerOn}/${G.powerReq})！声响惊动附近丧尸！`);
+      G.zombies.forEach(z => { if (Math.hypot(z.x-sw.x, z.y-sw.y)<450) { z.alerted=true; z.tx=sw.x; z.ty=sw.y; } });
+      return;
+    }
+  }
+  for (const c of G.crates) {
+    if (Math.hypot(c.x-p.x, c.y-p.y) < 64) { openInventory(c); return; }
+  }
+  showBanner('请走进房间靠近发光物资箱再按 F 翻找！', 2200);
+}
+
+function deployWall() {
+  if (!consumeBag('wall')) { showBanner('背包里没有防爆墙了，进屋搜箱子！', 2000); return; }
+  const p = G.player;
+  G.forts.push({ kind:'wall', x:p.x+Math.cos(p.angle)*34, y:p.y+Math.sin(p.angle)*34, hp:900, maxHp:900, r:20 });
+  showBanner('🧱 已部署防爆防护墙！可用于封死撤离点或房门！', 2200);
+}
+function deployTurret() {
+  if (!consumeBag('turret')) { showBanner('背包里没有自动炮台了，进屋搜军械箱！', 2000); return; }
+  const p = G.player;
+  G.forts.push({ kind:'turret', x:p.x+Math.cos(p.angle)*38, y:p.y+Math.sin(p.angle)*38, hp:550, maxHp:550, r:15, angle:p.angle, nextFire:0 });
+  showBanner('🛠️ 已架设自动机枪炮台！自动警戒扇区！', 2200);
+}
+function throwFrag() {
+  if (!consumeBag('frag')) { showBanner('背包里没有手雷了！', 1800); return; }
+  const p = G.player, tx = p.x+Math.cos(p.angle)*140, ty = p.y+Math.sin(p.angle)*140;
+  playShotSFX('gl', false);
+  G.rings.push({ x:tx, y:ty, r:10, maxR:105, alpha:0.85, col:'#f97316' });
+  G.zombies.forEach(z => { if (Math.hypot(z.x-tx, z.y-ty)<110) z.hp -= 260; });
+}
+function useMed() {
+  if (!consumeBag('medkit')) return;
+  G.player.hp = Math.min(G.player.maxHp, G.player.hp + 70);
+  if (G.toxic) G.filterLeft += 60;
+}
+function callExtract() {
+  const ex = G.extract, p = G.player;
+  if (ex.stage !== 'idle') return;
+  if (G.mapId===3 && G.zombies.some(z=>z.gatekeeper)) {showBanner('先击杀东北金库的守门暴君，取得电源密钥。');return;}
+  if (G.powerReq > 0 && G.powerOn < G.powerReq) { showBanner(`⚡ 地铁断电！先拉通 ${G.powerReq} 座配电箱再呼救！`); return; }
+  if (Math.hypot(p.x-ex.x, p.y-ex.y) > 260) { showBanner('请先抵达右下角红色撤离点附近，摆好墙和炮台再按 X 呼救！'); return; }
+  ex.used=false; ex.extra=0; ex.voting=false; ex.stage = 'prep'; ex.left = 10; ex.total = 10; ex.wave = 0;
+  showBanner(`🚨 红色信号弹升空！10 秒布防期（按G摆墙、E架炮台），随后守住撤离尸潮！`, 5000);
+}
+
+function ignite() {
+  const ex=G.extract,p=G.player;
+  if(ex.stage!=='hold'||ex.used||Math.hypot(p.x-ex.x,p.y-ex.y)>ex.r) return;
+  ex.used=true;
+  const x=ex.x-148;
+  G.rings.push({x,y:ex.y,r:5,maxR:160,alpha:1,col:'#fb923c'});
+  for(const z of G.zombies) if(Math.hypot(z.x-x,z.y-ex.y)<160) z.hp-=z.boss?500:350;
+  showBanner('油罐已引爆！本次呼救无法再次使用。');
+}
+function renderQuickSlots() {
+  const arr = [
+    ['F','搜箱/合闸','靠近触发','r-rare', interactF],
+    ['G','防爆墙',`×${countBag('wall')}`,'r-uncommon', deployWall],
+    ['E','机枪炮台',`×${countBag('turret')}`,'r-rare', deployTurret],
+    ['V','破片手雷',`×${countBag('frag')}`,'r-uncommon', throwFrag],
+    ['H','急救箱',`×${countBag('medkit')}`,'r-uncommon', useMed],
+    ['X','呼救撤离','守点登机','r-red', callExtract],
+  ];
+  const box = document.getElementById('quickSlots'); box.innerHTML = '';
+  arr.forEach(([k,n,c,r,fn]) => {
+    const d = document.createElement('div'); d.className = `panel slot ${r}`;
+    d.innerHTML = `<span class="skey">${k}</span><div class="sname">${n}</div><div class="scnt">${c}</div>`;
+    d.onclick = fn; box.appendChild(d);
+  });
+}
+
+function renderGunCard() {
+  const g = getActiveGun();
+  const other = G.player.weapons[G.player.slot===0?1:0];
+  document.getElementById('wName').textContent = `[${RTAG[g.rarity]}] ${g.name}`;
+  document.getElementById('wName').style.color = RCOL[g.rarity];
+  document.getElementById('wCard').style.borderLeftColor = RCOL[g.rarity];
+  document.getElementById('wCal').textContent = g.cal;
+  document.getElementById('wMag').textContent = G.player.reloadLeft > 0 ? '换弹' : G.player.weapons[G.player.slot].curMag;
+  document.getElementById('wMagMax').textContent = `/ ${g.magMax}`;
+  const wn = document.getElementById('wNoise');
+  wn.textContent = g.supp ? `🔇 消音 ${g.noise}` : `🔊 枪声 ${g.noise}`;
+  wn.style.color = g.supp ? '#4ade80' : '#fb923c';
+  document.getElementById('wSub').textContent = `副武器 [Q]：[${RTAG[other.rarity]}] ${other.name}`;
+  document.getElementById('a-muzzle').className = 'att' + (G.player.atts.muzzle?' on':'');
+  document.getElementById('a-mag').className = 'att' + (G.player.atts.mag?' on':'');
+  document.getElementById('a-optic').className = 'att' + (G.player.atts.optic?' on':'');
+}
+
+// ==================== 7. 输入监听（WASD + 鼠标瞄准左键射击 + Space翻滚） ====================
+canvas.addEventListener('mousemove', e => { const r = canvas.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; });
+canvas.addEventListener('mousedown', e => { if (e.button === 0) { ensureAudio(); mouse.down = true; } });
+window.addEventListener('mouseup', () => { mouse.down = false; });
+window.addEventListener('keydown', e => {
+  if (G.result || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k==='y' || k==='n') { decide(k==='y'); return; }
+  G.keys[k] = true;
+  if (k === 'escape') { closeLoot(); document.getElementById('gunModal').classList.remove('open'); return; }
+  if (k === 'tab') { e.preventDefault(); G.openCrate ? closeLoot() : openInventory(null); return; }
+  if (k === 'b') ignite();
+  if (k === 'f') interactF();
+  else if (k === 'q') swapWeapon();
+  else if (k === 'r') startReload();
+  else if (k === 'g') deployWall();
+  else if (k === 'e') deployTurret();
+  else if (k === 'v') throwFrag();
+  else if (k === 'h') useMed();
+  else if (k === 'x') callExtract();
+  else if (k === 'c') toggleAllyMode();
+  else if (k === ' ') {
+    e.preventDefault();
+    const p = G.player;
+    if (p.rollLeft <= 0 && p.stamina >= 32) {
+      closeLoot();
+      p.stamina -= 32; p.rollLeft = 0.24;
+      const dx = (G.keys['d']?1:0)-(G.keys['a']?1:0), dy = (G.keys['s']?1:0)-(G.keys['w']?1:0);
+      const a = (dx||dy) ? Math.atan2(dy, dx) : p.angle;
+      p.rollVx = Math.cos(a)*440; p.rollVy = Math.sin(a)*440;
+    }
+  }
+});
+window.addEventListener('keyup', e => { G.keys[e.key.toLowerCase()] = false; });
+
+// ==================== 8. 主循环 ====================
+let lastTs = performance.now();
+function loop(ts) {
+  const dt = Math.min(0.05, (ts - lastTs)/1000); lastTs = ts;
+  const steps = Math.max(1, Math.ceil(dt*60));
+  for(let i=0;i<steps;i++) update(dt/steps);
+  draw(); drawMinimap();
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('blur',()=>{ G.keys={}; mouse.down=false; });
+function update(dt) {
+  if (G.result) return;
+  G.time += dt;
+  G.heat = Math.max(0, G.heat - 2.0*dt);
+  const p = G.player;
+
+  // 负重计算（越重跑得越慢——鸭科夫经典取舍！）
+  const weight = G.bag.reduce((s,i)=>s+i.w, 0) + p.weapons[0].w;
+  const speedPenalty = (G.keys.shift?0.62:1)*(countBag('case')?0.85:1)*Math.max(0.68, 1 - Math.max(0, weight - 10) * 0.018);
+
+  // 逐格放大镜鉴定进度
+  if (G.openCrate && (p.rollLeft>0 || Math.hypot(p.x-G.openCrate.x,p.y-G.openCrate.y)>=64)) closeLoot();
+  if (G.openCrate) {
+    const nextUnid = G.openCrate.items.find(i => !i.identified);
+    if (nextUnid) {
+      G.lootTimer += dt;
+      if (G.lootTimer >= nextUnid.searchTime) {
+        G.lootTimer = 0; nextUnid.identified = true;
+        playDing(nextUnid.rarity === 'red' || nextUnid.rarity === 'legendary');
+        renderLootModal();
+      }
+    }
+  }
+
+  // 移动 & 翻滚
+  let mx = (G.keys['d']?1:0)-(G.keys['a']?1:0), my = (G.keys['s']?1:0)-(G.keys['w']?1:0);
+  if ((mx || my || p.rollLeft>0) && G.openCrate) closeLoot(); // 移动自动中断搜箱
+  if (p.rollLeft > 0) {
+    p.rollLeft -= dt; moveWithWalls(p, p.rollVx*dt, p.rollVy*dt);
+  } else if (mx || my) {
+    const l = Math.hypot(mx, my);
+    moveWithWalls(p, (mx/l)*178*speedPenalty*dt, (my/l)*178*speedPenalty*dt);
+  }
+  p.stamina = Math.min(100, p.stamina + 22*dt);
+
+  // 镜头跟随
+  const tx = Math.max(0, Math.min(WORLD.w - W, p.x - W/2));
+  const ty = Math.max(0, Math.min(WORLD.h - H, p.y - H/2));
+  cam.x += (tx - cam.x) * Math.min(1, dt*9);
+  cam.y += (ty - cam.y) * Math.min(1, dt*9);
+
+  // 鼠标精准瞄准朝向 + 左键手动开火
+  p.angle = Math.atan2((mouse.y + cam.y) - p.y, (mouse.x + cam.x) - p.x);
+  if (p.nextFire > 0) p.nextFire -= dt;
+  if (p.reloadLeft > 0) {
+    p.reloadLeft -= dt;
+    if (p.reloadLeft <= 0) { p.weapons[p.slot].curMag = getActiveGun().magMax; renderGunCard(); }
+  }
+  if (mouse.down) fireManual();
+
+  // 图3毒雾滤芯
+  if (G.toxic) {
+    G.filterLeft = Math.max(0, G.filterLeft - dt);
+    if (G.filterLeft <= 0) p.hp -= 7*dt;
+    if (p.hp<=0) return finish(false);
+  }
+
+  // 1名战术队友（不抢戏：只打进视野且有视线的近敌，按 C 切换跟随/原地架枪）
+  const a = G.ally;
+  const atx = a.mode==='follow' ? p.x - Math.cos(p.angle)*42 : a.holdX;
+  const aty = a.mode==='follow' ? p.y - Math.sin(p.angle)*42 : a.holdY;
+  const ad = Math.hypot(atx-a.x, aty-a.y);
+  if (ad > 10) moveWithWalls(a, ((atx-a.x)/ad)*165*dt, ((aty-a.y)/ad)*165*dt);
+  a.nextFire -= dt;
+  if (!G.keys.shift && a.nextFire <= 0) {
+    let best = null, bd = 240;
+    for (const z of G.zombies) { const d = Math.hypot(z.x-a.x, z.y-a.y); if (d<bd && hasLineOfSight(a.x,a.y,z.x,z.y)) { bd=d; best=z; } }
+    if (best) {
+      a.angle = Math.atan2(best.y-a.y, best.x-a.x); a.nextFire = 0.24;
+      G.bullets.push({ x:a.x, y:a.y, vx:Math.cos(a.angle)*820, vy:Math.sin(a.angle)*820, dmg:20, pen:0.2, pierce:1, kb:0, aoe:0, hits:new Set(), col:'#7dd3fc', life:0.36 });
+    }
+  }
+
+  // 自动炮台（只打有视线的目标！）
+  for (const f of G.forts) {
+    if (f.kind !== 'turret') continue;
+    f.nextFire -= dt;
+    if (f.nextFire <= 0) {
+      let best=null, bd=310;
+      for (const z of G.zombies) { const d=Math.hypot(z.x-f.x,z.y-f.y); if(d<bd && hasLineOfSight(f.x,f.y,z.x,z.y)){ bd=d; best=z; } }
+      if (best) {
+        f.angle = Math.atan2(best.y-f.y, best.x-f.x); f.nextFire = 0.16;
+        playShotSFX('rifle', false);
+        G.bullets.push({ x:f.x, y:f.y, vx:Math.cos(f.angle)*840, vy:Math.sin(f.angle)*840, dmg:24, pen:0.3, pierce:1, kb:0, aoe:0, hits:new Set(), col:'#facc15', life:0.42 });
+      }
+    }
+  }
+
+  // 子弹碰撞（会被墙壁拦截！）
+  for (let i=G.bullets.length-1; i>=0; i--) {
+    const b = G.bullets[i];
+    b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt;
+    if (b.life<=0 || pointInAnyWall(b.x, b.y)) {
+      if (pointInAnyWall(b.x,b.y)) G.particles.push({x:b.x,y:b.y,vx:(Math.random()-0.5)*50,vy:(Math.random()-0.5)*50,r:2.5,col:'#facc15',life:0.15,maxLife:0.15});
+      G.bullets.splice(i,1); continue;
+    }
+    for (const z of G.zombies) {
+      if (b.hits.has(z)) continue;
+      if (Math.hypot(z.x-b.x, z.y-b.y) < z.r + 4) {
+        b.hits.add(z); z.alerted = true; z.tx = p.x; z.ty = p.y;
+        const effA = Math.max(0, z.arm*(1-b.pen));
+        const dmg = b.dmg * (1 - (effA*0.06)/(1+effA*0.06));
+        z.hp -= dmg * (z.boss && camp.built.includes('lab') ? 1.15 : 1);
+        if (b.kb) moveWithWalls(z, Math.cos(Math.atan2(b.vy,b.vx))*b.kb, Math.sin(Math.atan2(b.vy,b.vx))*b.kb);
+        G.particles.push({ x:z.x, y:z.y, vx:(Math.random()-0.5)*80, vy:(Math.random()-0.5)*80, r:3.5, col:z.arm>=20?'#fde047':'#ef4444', life:0.22, maxLife:0.22 });
+        if (b.aoe>0) {
+          G.rings.push({x:z.x,y:z.y,r:8,maxR:b.aoe,alpha:0.7,col:'#f97316'});
+          G.zombies.forEach(oz => { if(oz!==z && Math.hypot(oz.x-z.x,oz.y-z.y)<b.aoe) oz.hp -= dmg*0.7; });
+        }
+        b.pierce--; if (b.pierce<=0) { G.bullets.splice(i,1); break; }
+      }
+    }
+  }
+
+  // 丧尸 AI
+  for (let i=G.zombies.length-1; i>=0; i--) {
+    const z = G.zombies[i];
+    if (z.hp <= 0) {
+      if (z.boom) {
+        playShotSFX('gl', false);
+        G.rings.push({x:z.x,y:z.y,r:8,maxR:80,alpha:0.8,col:'#22c55e'});
+        G.forts.forEach(f => { if (Math.hypot(f.x-z.x,f.y-z.y)<85) f.hp -= 420; });
+      }
+      G.zombies.splice(i,1); continue;
+    }
+    const dp = Math.hypot(p.x-z.x, p.y-z.y);
+    if (dp < (G.keys.shift?100:210) && hasLineOfSight(z.x,z.y,p.x,p.y)) { z.alerted = true; z.tx = p.x; z.ty = p.y; }
+    if (!z.alerted) continue;
+    if (hasLineOfSight(z.x,z.y,p.x,p.y)) { z.tx = p.x; z.ty = p.y; }
+
+    let tgt = { x:z.tx, y:z.ty, r:12, isPlayer:true }, td = Math.hypot(z.tx-z.x, z.ty-z.y), fortTgt = null;
+    for (const f of G.forts) { const fd = Math.hypot(f.x-z.x, f.y-z.y); if (fd < td && fd < 140) { td = fd; fortTgt = f; } }
+    const gx = fortTgt ? fortTgt.x : tgt.x, gy = fortTgt ? fortTgt.y : tgt.y;
+    const ang = Math.atan2(gy-z.y, gx-z.x);
+    if (td > z.r + (fortTgt ? fortTgt.r : 14)) {
+      moveWithWalls(z, Math.cos(ang)*z.spd*dt, Math.sin(ang)*z.spd*dt);
+    } else {
+      z.atkCd -= dt;
+      if (z.atkCd <= 0) {
+        z.atkCd = 0.85;
+        if (fortTgt) fortTgt.hp -= z.dmg * (z.boss?3.5:1.4);
+        else if (dp < z.r + p.r + 12 && p.rollLeft <= 0) {
+          const red = p.armor > 0 ? 0.35 : 0;
+          p.hp -= z.dmg*(1-red); p.armor = Math.max(0, p.armor - z.dmg*red);
+          if (p.hp <= 0) return finish(false);
+        }
+      }
+    }
+  }
+  G.forts = G.forts.filter(f => f.hp > 0);
+
+  // 撤离状态机
+  const ex = G.extract;
+  if (ex.stage !== 'idle') {
+    ex.left -= dt;
+    if (ex.stage === 'prep' && ex.left <= 0) {
+      ex.stage = 'hold'; ex.left = 24; ex.total = 24; ex.wave = 1;
+      showBanner('🔥 撤离尸潮来袭！守住24秒，进入圈内按 B 引爆油罐，限一次！');
+      for (let i=0;i<10;i++) spawnZombie(ex.x - 340, ex.y + (Math.random()-0.5)*260, i%4===0?'boomer':(i%3===0?'riot':'walker'), true);
+    } else if (ex.stage === 'hold') {
+      if (ex.wave===1 && ex.left<=12) {
+        ex.wave = 2;
+        for (let i=0;i<(G.mapId===1?7:10);i++) spawnZombie(ex.x - 360, ex.y + (Math.random()-0.5)*260, i%3===0?'runner':'walker', true);
+        spawnZombie(ex.x - 380, ex.y, 'tyrant', true);
+      }
+      if (ex.left<=6 && ex.extra<2 && ex.left>0 && !ex.voting) {
+        ex.voting=true; document.getElementById('decision').hidden=false;
+      }
+      if (ex.voting) document.getElementById('offer').textContent = Math.ceil(ex.left)+'秒后撤离 · 再守24秒迎战暴君，收益升至 ×'+(1.5+ex.extra*0.5);
+      if (ex.left <= 0) { ex.voting=false; document.getElementById('decision').hidden=true; ex.stage = 'boarding'; ex.left = 18; showBanner('🚁 救援已抵达撤离圈！快冲进去安全带货撤离！', 8000); }
+    } else if (ex.stage === 'boarding') {
+      if (Math.hypot(p.x-ex.x, p.y-ex.y) < ex.r) {
+        return finish(true);
+      } else if (ex.left <= 0) ex.stage = 'idle';
+    }
+  }
+
+  for (let i=G.particles.length-1;i>=0;i--) { const pt=G.particles[i]; pt.x+=pt.vx*dt; pt.y+=pt.vy*dt; pt.life-=dt; if(pt.life<=0) G.particles.splice(i,1); }
+  for (let i=G.rings.length-1;i>=0;i--) { const r=G.rings[i]; r.r+=(r.maxR-r.r)*7*dt+18*dt; r.alpha-=dt*1.5; if(r.alpha<=0) G.rings.splice(i,1); }
+
+  // 同步 HUD
+  const m = Math.floor(G.time/60), s = Math.floor(G.time%60);
+  document.getElementById('uiTime').textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  document.getElementById('hpBar').style.width = `${Math.max(0,p.hp/p.maxHp*100)}%`;
+  document.getElementById('armBar').style.width = `${Math.max(0,p.armor/p.maxArmor*100)}%`;
+  document.getElementById('staBar').style.width = `${p.stamina}%`;
+  document.getElementById('hpTxt').textContent = `HP ${Math.ceil(p.hp)}/${p.maxHp}`;
+  document.getElementById('armTxt').textContent = `2级甲 ${Math.ceil(p.armor)}%`;
+  document.getElementById('uiWeight').textContent = `负重 ${weight.toFixed(1)} / 25kg`;
+  document.getElementById('uiHeat').textContent = `${Math.round(G.heat)}%`;
+  document.getElementById('heatBar').style.width = `${G.heat}%`;
+  const val = G.bag.reduce((a,b)=>a+b.val,0) + G.safeBox.reduce((a,b)=>a+b.val,0);
+  document.getElementById('uiExtra').textContent = G.toxic ? `☣ 滤芯 ${Math.ceil(G.filterLeft)}s | 带货 $${val.toLocaleString()}` : `带货估值 $${val.toLocaleString()}`;
+  document.getElementById('uiObj').textContent = ex.stage==='idle'
+    ? (G.powerReq>0 ? `图02配电箱 ${G.powerOn}/${G.powerReq} · 进屋按F搜箱鉴定` : `橙点藏黄金 · Shift 潜行 · 右下角[X]撤离`)
+    : (ex.stage==='prep' ? `🛠 布防倒计时 ${Math.ceil(ex.left)}s` : (ex.stage==='hold' ? `🔥 ${ex.used?'油罐已用':'圈内 B 引爆油罐'} · 守点 ${Math.ceil(ex.left)}s` : `🚁 快冲进撤离圈登机！(${Math.ceil(ex.left)}s)`));
+}
+
+// ==================== 9. 鸭科夫式扇形视野 + 战争迷雾渲染 ====================
+function isVisibleToPlayer(x, y) {
+  const p = G.player, d = Math.hypot(x-p.x, y-p.y);
+  if (d < 85) return true; // 贴身听觉感知圈
+  if (d > 480) return false;
+  const ang = Math.atan2(y-p.y, x-p.x);
+  let diff = Math.abs(((ang - p.angle + Math.PI*3) % (Math.PI*2)) - Math.PI);
+  if (diff > 0.72) return false; // 约 82° 扇形视野锥
+  return hasLineOfSight(p.x, p.y, x, y);
+}
+
+// 缓存路面、路标与碎屑，静态绘制不占用每帧的战斗随机数。
+function buildStreet() {
+  const layer=document.createElement('canvas');
+  layer.width=WORLD.w; layer.height=WORLD.h;
+  const b=layer.getContext('2d');
+  let seed=91;
+  function random(){ seed=seed*16807%2147483647; return seed/2147483647; }
+  const road=['','#303941','#223445','#2c413c'][G.mapId];
+  b.fillStyle=road; b.fillRect(0,454,WORLD.w,314);
+  b.fillRect(568,0,130,WORLD.h); b.fillRect(1100,0,140,WORLD.h);
+  b.fillStyle='#78858a';
+  for(const y of [454,765]) b.fillRect(0,y,WORLD.w,3);
+  b.fillStyle='#b19352';
+  for(const x of [0,710,1250]) for(const y of [600,609]) b.fillRect(x,y,x===0?550:380,3);
+  b.fillStyle='#aeb8b361';
+  for(const y of [533,686]) for(let x=0;x<WORLD.w;x+=85) b.fillRect(x,y,40,3);
+  for(const x of [575,1118]) for(let y=470;y<756;y+=29) b.fillRect(x,y,104,13);
+  for(const x of [330,850,1420]) {
+    b.fillStyle='#c8d3c88c'; b.font='bold 40px monospace'; b.fillText('➜',x,674);
+    b.font='bold 15px monospace'; b.fillText('EVAC  0'+G.mapId,x+52,667);
+    b.fillStyle='#c9c7ab70'; b.fillText('◀   QUARANTINE',x,509);
+  }
+  for(const room of G.rooms){
+    b.fillStyle='#59605e'; b.fillRect(room.x-9,room.y-9,room.w+18,room.h+18);
+    b.fillStyle='#1c252d'; b.fillRect(room.x,room.y,room.w,room.h);
+    for(let x=room.x+12;x<room.x+room.w-35;x+=38)
+      for(let y=room.y+12;y<room.y+room.h-35;y+=38){
+        b.fillStyle=random()<.5?'#43515a':'#4d5656'; b.fillRect(x,y,36,36);
+      }
+  }
+  for(let i=0;i<19000;i++){
+    b.fillStyle=i%3?'#03071133':'#c3ceca21';
+    b.fillRect(random()*WORLD.w,random()*WORLD.h,random()*4+1,random()*2+1);
+  }
+  for(let i=0;i<72;i++){
+    let x=random()*WORLD.w, y=random()*WORLD.h;
+    b.beginPath(); b.moveTo(x,y);
+    for(let j=0;j<10;j++){x+=random()*15-6;y+=random()*10;b.lineTo(x,y);}
+    b.strokeStyle='#050a1055'; b.stroke();
+  }
+  for(const [x,y] of [[470,559],[829,776],[1230,560],[250,724],[1500,390]]){
+    for(let j=0;j<32;j++){
+      b.beginPath(); b.arc(x+(random()-.5)*74,y+(random()-.5)*39,random()**3*11+1,0,Math.PI*2);
+      b.fillStyle='#742c25ae'; b.fill();
+    }
+  }
+  return layer;
+}
+
+function draw() {
+  ctx.fillStyle = G.mapId===2 ? '#0b1017' : (G.mapId===3 ? '#0c1612' : '#161d24');
+  ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(-cam.x, -cam.y);
+
+  ctx.drawImage(G.ground,0,0);
+  // 地面街道与室内地板
+  ctx.strokeStyle = 'rgba(148,163,184,0.05)'; ctx.lineWidth = 1;
+  for (let x=0;x<=WORLD.w;x+=64){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,WORLD.h); ctx.stroke(); }
+  for (let y=0;y<=WORLD.h;y+=64){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(WORLD.w,y); ctx.stroke(); }
+  for (const r of G.rooms) {
+    ctx.fillStyle = r.zone==='red' ? 'rgba(69,18,18,0.45)' : (r.zone==='yellow' ? 'rgba(42,38,24,0.45)' : 'rgba(26,38,34,0.45)');
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = 'rgba(226,232,240,0.45)'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(r.label, r.x+16, r.y+30);
+  }
+
+  // 撤离区
+  const ex = G.extract;
+  ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI*2);
+  ctx.fillStyle = ex.stage==='boarding' ? 'rgba(34,197,94,0.28)' : 'rgba(239,68,68,0.16)'; ctx.fill();
+  ctx.setLineDash([8,6]); ctx.strokeStyle = ex.stage==='boarding'?'#4ade80':'#ef4444'; ctx.lineWidth=3; ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#fca5a5'; ctx.font='bold 12px sans-serif'; ctx.textAlign='center';
+  ctx.fillText(ex.name, ex.x, ex.y-4); ctx.fillStyle='#facc15'; ctx.fillText(ex.stage==='boarding'?'快冲进圈登机!':ex.stage==='idle'?'按 X 呼救':'守住阵地', ex.x, ex.y+14);
+
+  if(ex.stage==='hold'&&!ex.used){
+    ctx.fillStyle='#f97316';ctx.fillRect(ex.x-157,ex.y-11,18,22);
+    ctx.fillStyle='#fef3c7';ctx.fillText('圈内按 B 引爆',ex.x-148,ex.y-20);
+  }
+  // 配电箱
+  for (const sw of G.switches) {
+    ctx.fillStyle = sw.on?'#16a34a':'#ca8a04'; ctx.fillRect(sw.x-14, sw.y-14, 28, 28);
+    ctx.fillStyle = '#fff'; ctx.font='bold 10px sans-serif'; ctx.fillText(sw.on?'⚡已供电':`⚡${sw.label}[F]`, sw.x, sw.y-18);
+  }
+
+  // 物资箱（只显示有残留物品的发光箱）
+  for (const c of G.crates) {
+    const empty = c.items.length === 0;
+    const col = empty ? '#475569' : (c.zone==='red'?'#ef4444':(c.zone==='yellow'?'#facc15':'#4ade80'));
+    ctx.fillStyle = '#0f172a'; ctx.strokeStyle = col; ctx.lineWidth = 2.5;
+    ctx.fillRect(c.x-13, c.y-13, 26, 26); ctx.strokeRect(c.x-13, c.y-13, 26, 26);
+    if (!empty) { ctx.fillStyle = col; ctx.font='bold 10px sans-serif'; ctx.fillText(`${c.name}[F]`, c.x, c.y-18); }
+  }
+
+  // 玩家架设工事
+  for (const f of G.forts) {
+    if (f.kind==='wall') { ctx.fillStyle='#334155'; ctx.strokeStyle='#4ade80'; ctx.lineWidth=2.5; ctx.fillRect(f.x-20,f.y-9,40,18); ctx.strokeRect(f.x-20,f.y-9,40,18); }
+    else { ctx.fillStyle='#1e293b'; ctx.strokeStyle='#facc15'; ctx.lineWidth=2.5; ctx.beginPath(); ctx.arc(f.x,f.y,13,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(f.x,f.y); ctx.lineTo(f.x+Math.cos(f.angle)*20,f.y+Math.sin(f.angle)*20); ctx.stroke(); }
+  }
+
+  // 丧尸：只有在扇形视野内才完整可见！视野外如果在附近移动只给微弱红点脚步警告！
+  for (const z of G.zombies) {
+    const vis = isVisibleToPlayer(z.x, z.y);
+    if (vis) {
+      ctx.fillStyle = z.col; ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth=2; ctx.stroke();
+      ctx.fillStyle='#0f172a'; ctx.fillRect(z.x-12,z.y-z.r-7,24,3.5);
+      ctx.fillStyle='#ef4444'; ctx.fillRect(z.x-12,z.y-z.r-7,24*Math.max(0,z.hp/z.maxHp),3.5);
+      if (z.arm>=20||z.boom||z.boss) { ctx.fillStyle='#fff'; ctx.font='bold 10px sans-serif'; ctx.fillText(z.name, z.x, z.y-z.r-10); }
+    } else if (z.alerted && Math.hypot(z.x-G.player.x, z.y-G.player.y) < 300) {
+      // 迷雾外脚步声红点提示
+      ctx.strokeStyle = 'rgba(239,68,68,0.55)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(z.x, z.y, 7 + Math.sin(G.time*10)*2, 0, Math.PI*2); ctx.stroke();
+    }
+  }
+
+  // 建筑实心墙体
+  ctx.fillStyle = '#334155'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5;
+  for (const w of G.walls) { ctx.fillRect(w.x, w.y, w.w, w.h); ctx.strokeRect(w.x, w.y, w.w, w.h); }
+
+  // 声波扩散环 & 曳光弹 & 粒子
+  for (const r of G.rings) { ctx.save(); ctx.globalAlpha=Math.max(0,r.alpha); ctx.strokeStyle=r.col; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(r.x,r.y,r.r,0,Math.PI*2); ctx.stroke(); ctx.restore(); }
+  for (const b of G.bullets) { ctx.strokeStyle=b.col; ctx.lineWidth=2.5; ctx.beginPath(); ctx.moveTo(b.x,b.y); ctx.lineTo(b.x-b.vx*0.025,b.y-b.vy*0.025); ctx.stroke(); }
+  for (const pt of G.particles) { ctx.save(); ctx.globalAlpha=pt.life/pt.maxLife; ctx.fillStyle=pt.col; ctx.beginPath(); ctx.arc(pt.x,pt.y,pt.r,0,Math.PI*2); ctx.fill(); ctx.restore(); }
+
+  // 玩家瞄准虚线 + 战术激光指示线
+  const p = G.player;
+  ctx.save();
+  ctx.strokeStyle = p.atts.optic ? 'rgba(239,68,68,0.55)' : 'rgba(226,232,240,0.18)';
+  ctx.setLineDash(p.atts.optic ? [] : [5,5]); ctx.lineWidth = p.atts.optic ? 1.5 : 1;
+  ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x+Math.cos(p.angle)*340, p.y+Math.sin(p.angle)*340); ctx.stroke();
+  ctx.restore();
+
+  // 鸭科夫灵魂：扇形视野锥以外叠加战争迷雾阴影！
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cam.x, cam.y, W, H);
+  // 反向扣出当前扇形视野 + 贴身微光圈
+  ctx.moveTo(p.x, p.y);
+  ctx.arc(p.x, p.y, 460, p.angle - 0.72, p.angle + 0.72, false);
+  ctx.closePath();
+  ctx.fillStyle = G.mapId===2 ? 'rgba(2,5,10,0.84)' : 'rgba(4,7,12,0.68)';
+  ctx.fill('evenodd');
+  ctx.restore();
+
+  // 队友与主角（画在迷雾之上保证清晰）
+  const drawHero = (u, col, lbl) => {
+    ctx.save(); ctx.translate(u.x,u.y); ctx.rotate(u.angle);
+    ctx.fillStyle='#080e15'; ctx.fillRect(-13,-13,22,29);
+    ctx.fillStyle=col; ctx.fillRect(-10,-12,17,25);
+    ctx.fillStyle='#334457'; ctx.fillRect(-14,-8,6,17);
+    ctx.fillStyle='#a7beca'; ctx.fillRect(6,-10,12,6); ctx.fillRect(5,5,7,6);
+    ctx.fillStyle='#121a21'; ctx.fillRect(3,-7,19,7);
+    ctx.fillStyle='#95a8ad'; ctx.fillRect(13,-6,13,3);
+    ctx.fillStyle='#526574'; ctx.beginPath(); ctx.arc(0,0,8,0,Math.PI*2);ctx.fill();
+    ctx.lineWidth=1.6; ctx.strokeStyle='#cfebf2';ctx.stroke();
+    ctx.fillStyle='#172336';ctx.fillRect(3,-5,5,10);
+    ctx.restore();
+    ctx.fillStyle = '#fff'; ctx.font='bold 10px sans-serif'; ctx.textAlign='center'; ctx.fillText(lbl, u.x, u.y-20);
+  };
+  drawHero(G.ally, '#0284c7', '队友');
+  drawHero(p, p.rollLeft>0?'#facc15':'#2563eb', '你');
+
+  ctx.restore();
+}
+
+function drawMinimap() {
+  const sx = mCanvas.width / WORLD.w, sy = mCanvas.height / WORLD.h;
+  mCtx.fillStyle = '#0a0f16'; mCtx.fillRect(0, 0, mCanvas.width, mCanvas.height);
+  for (const r of G.rooms) {
+    mCtx.fillStyle = r.zone==='red'?'rgba(239,68,68,0.35)':(r.zone==='yellow'?'rgba(250,204,21,0.28)':'rgba(74,222,128,0.25)');
+    mCtx.fillRect(r.x*sx, r.y*sy, r.w*sx, r.h*sy);
+  }
+  for (const c of G.crates) if (c.items.length>0) { const gold=c.items.some(it=>it.kind==='cargo'); const r=gold?4:2; mCtx.fillStyle=gold?'#fb923c':'#facc15'; mCtx.fillRect(c.x*sx-r,c.y*sy-r,2*r,2*r); }
+  for (const sw of G.switches) { mCtx.fillStyle = sw.on?'#4ade80':'#38bdf8'; mCtx.fillRect(sw.x*sx-3, sw.y*sy-3, 6, 6); }
+  mCtx.strokeStyle = '#ef4444'; mCtx.lineWidth = 1.5;
+  mCtx.beginPath(); mCtx.arc(G.extract.x*sx, G.extract.y*sy, 7, 0, Math.PI*2); mCtx.stroke();
+  mCtx.fillStyle = '#38bdf8'; mCtx.beginPath(); mCtx.arc(G.ally.x*sx, G.ally.y*sy, 3, 0, Math.PI*2); mCtx.fill();
+  mCtx.fillStyle = '#fff'; mCtx.beginPath(); mCtx.arc(G.player.x*sx, G.player.y*sy, 3.5, 0, Math.PI*2); mCtx.fill();
+}
+
+loadMap(1);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
