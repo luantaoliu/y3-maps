@@ -1,8 +1,10 @@
 --[[
-    枪械：换弹、索敌、散射穿透、命中结算与枪声
+    枪械：魔兽原生操作手感（移动停火 / 站定警戒 / 点怪追击 / A地板）、换弹、散射穿透与命中结算
     ================================================================
-    - 20Hz 循环配合累加器，单次循环最多连发 2 发，高射速武器不会被截断。
-    - 只打视线可及的目标；子弹擦过街边物件会真的打到它。
+    - 遵循魔兽 / Y3 原生习惯：右键移动赶路绝不开火；停步自动警戒射击；
+      右键点怪追击至射程后停步集火；A 地板遇敌停步开火，清完继续推进。
+    - 切枪与换弹同步英雄原生「攻击范围」「攻击间隔」及「禁止普攻」状态，
+      并拦截引擎原生普攻默认伤害，由本模块统一结算穿甲、暴击、枪声与物理冲击。
     - 伤害走 Combat，动能冲击、枪口焰、榴弹爆炸走反应世界，
       按弹种和 on_hit 声明，不按枪名写分支。
 ]]
@@ -74,6 +76,42 @@ function WeaponSystem.refresh_speed(pdata)
     end
     speed = math.max(120, speed) * (pdata.env_speed or 1)
     pdata.hero:set_attr('移动速度', math.max(40, math.floor(speed)))
+    WeaponSystem.sync_hero_attack(pdata)
+end
+
+---同步英雄原生攻击范围与攻击间隔，让 Y3 原生追击/A地板射程与当前枪械一致
+---@param pdata table
+function WeaponSystem.sync_hero_attack(pdata)
+    if not pdata or not pdata.hero or not pdata.hero:is_alive() then
+        return
+    end
+    local slot = pdata.weapons and pdata.weapons[pdata.active_slot]
+    local wcfg = slot and Weapons.get(slot.weapon_id)
+    if not wcfg then
+        return
+    end
+    local eff = AttachmentAndClass.calc_effective_gun(pdata, slot, wcfg)
+    pdata.hero:set_attr('攻击范围', math.max(150, math.floor(eff.range)))
+    pdata.hero:set_attr('攻击间隔', 60.0 / math.max(30, eff.rpm))
+end
+
+---配对开关英雄原生「禁止普攻」状态（整备/换弹/停火/倒地/读条时禁止原生抬手）
+---@param pdata table
+---@param locked boolean
+function WeaponSystem.set_attack_locked(pdata, locked)
+    if not pdata or not pdata.hero or not pdata.hero:is_exist() then
+        return
+    end
+    local want = locked == true
+    if (pdata.attack_locked == true) == want then
+        return
+    end
+    pdata.attack_locked = want
+    if want then
+        pdata.hero:add_state('禁止普攻')
+    else
+        pdata.hero:remove_state('禁止普攻')
+    end
 end
 
 ---为玩家装备指定枪械到主/副武器槽（支持保留预设配件 table）
@@ -384,6 +422,12 @@ local function fire_once(pdata, aim, wcfg, eff, slot, now, tick_dt)
     local aim_deg = origin:get_angle_with(aim.point)
     local aim_dist = origin:get_distance_with(aim.point)
     hero:set_facing(aim_deg, 0.05)
+    if now >= (pdata.next_anim_time or 0) then
+        pdata.next_anim_time = now + math.max(0.22, math.min(0.60, 60.0 / math.max(30, eff.rpm)))
+        pcall(function()
+            hero:play_animation('attack1', 1.2, 0, -1, false, true)
+        end)
+    end
 
     if math.random() >= pdata.perk_mods.free_shot_chance then
         slot.mag = slot.mag - 1
@@ -454,12 +498,25 @@ local function fire_once(pdata, aim, wcfg, eff, slot, now, tick_dt)
     end
 end
 
----选目标：个人标记的物件 > 个人集火 > 小队集火 > 视线内最近
+---选目标：右键点选目标 > 个人标记的物件 > 个人集火 > 小队集火 > 视线内最近
 ---@return table? aim
 local function acquire(pdata, range, now)
     local origin = pdata.hero:get_point()
     local function usable(unit)
         return unit and unit:is_alive() and unit:get_point():get_distance_with(origin) <= range
+    end
+    if pdata.attack_target then
+        if not pdata.attack_target:is_alive() then
+            pdata.attack_target = nil
+        elseif usable(pdata.attack_target) then
+            local z = State.zombies[pdata.attack_target:get_id()]
+            if z then
+                local pt = pdata.attack_target:get_point()
+                if not State.world:occluded(origin:get_x(), origin:get_y(), pt:get_x(), pt:get_y()) then
+                    return { point = pt, zdata = z }
+                end
+            end
+        end
     end
     if now < (pdata.focus_until or 0) then
         local prop = pdata.focus_prop
@@ -482,24 +539,65 @@ end
 
 local IDLE_SCAN_SEC = 0.15 -- 视野里没有目标时的重新索敌间隔
 
+local function is_hero_moving(pdata, here)
+    local moved = pdata.last_move_pt and here:get_distance_with(pdata.last_move_pt) or 0
+    local engine_moving = false
+    if pdata.hero.is_moving then
+        local ok, res = pcall(function() return pdata.hero:is_moving() end)
+        engine_moving = ok and res == true
+    end
+    return engine_moving or moved >= 8, moved
+end
+
 local function update_shooter(pdata, now, dt)
     update_reload(pdata, now)
 
-    -- 站定时长，供机枪架枪稳态使用
+    -- 站定时长与移动状态检测（魔兽原生逻辑：纯移动绝不开火，停步/A地板遇敌/右键点怪才开火）
     local here = pdata.hero:get_point()
-    if pdata.last_move_pt and here:get_distance_with(pdata.last_move_pt) < 8 then
+    local moving, moved = is_hero_moving(pdata, here)
+    if not moving and moved < 8 then
         pdata.stand_still_sec = pdata.stand_still_sec + dt
+        pdata.move_only = false
+        if pdata.amove_point and here:get_distance_with(pdata.amove_point) <= 120 then
+            pdata.amove_point = nil
+        end
     else
         pdata.stand_still_sec = 0
     end
     pdata.last_move_pt = here
 
+    local slot = pdata.weapons[pdata.active_slot]
+    local wcfg = slot and Weapons.get(slot.weapon_id)
+    local blocked = pdata.hold_fire or pdata.reloading or not wcfg or (slot.mag <= 0)
+        or now < math.max(pdata.busy_until, pdata.pinned_until)
+    WeaponSystem.set_attack_locked(pdata, blocked or pdata.move_only == true)
+
+    -- 移动中：普通右键赶路直接停火；仅 A 地板或右键点怪追击进入射程时自动停步开火
+    if moving then
+        if pdata.move_only or (not pdata.amove_point and not pdata.attack_target) then
+            return
+        end
+        if blocked then
+            return
+        end
+        local eff = AttachmentAndClass.calc_effective_gun(pdata, slot, wcfg)
+        local aim = acquire(pdata, eff.range, now)
+        if not aim then
+            return
+        end
+        pdata.hero:stop()
+        if now >= pdata.next_fire_time then
+            fire_once(pdata, aim, wcfg, eff, slot, now, dt)
+        end
+        return
+    end
+
     for _ = 1, 2 do
         if pdata.hold_fire or pdata.reloading or now < math.max(pdata.busy_until, pdata.pinned_until, pdata.next_fire_time) then
             return
         end
-        local slot = pdata.weapons[pdata.active_slot]
-        local wcfg = slot and Weapons.get(slot.weapon_id)
+        slot = pdata.weapons[pdata.active_slot]
+        wcfg = slot and Weapons.get(slot.weapon_id)
         if not wcfg then
             return
         end
@@ -510,6 +608,12 @@ local function update_shooter(pdata, now, dt)
         local eff = AttachmentAndClass.calc_effective_gun(pdata, slot, wcfg)
         local aim = acquire(pdata, eff.range, now)
         if not aim then
+            -- A 地板清完眼前敌人后，自动继续向目标点推进
+            if pdata.amove_point and here:get_distance_with(pdata.amove_point) > 120 then
+                pdata.hero:attack_move(pdata.amove_point)
+            elseif pdata.attack_target and pdata.attack_target:is_alive() then
+                pdata.hero:attack_target(pdata.attack_target, 0)
+            end
             pdata.next_fire_time = now + IDLE_SCAN_SEC
             return
         end
@@ -517,7 +621,71 @@ local function update_shooter(pdata, now, dt)
     end
 end
 
+local function find_pdata_by_hero(unit)
+    if not unit then return nil end
+    local uid = unit:get_id()
+    for _, pdata in y3.util.sortPairs(State.players) do
+        if pdata.hero and pdata.hero:get_id() == uid then
+            return pdata
+        end
+    end
+    return nil
+end
+
+local function on_unit_command(data)
+    local pdata = find_pdata_by_hero(data and data.unit)
+    if not pdata or not State.started or pdata.downed or not pdata.alive then
+        return
+    end
+    local cmd = tostring(data.cmd_type or ''):lower()
+    local target = data.target_unit
+    local pt = data.point
+
+    if target and State.zombies[target:get_id()] then
+        -- 右键点怪 / 攻击目标：追击到射程内自动停步集火
+        pdata.move_only = false
+        pdata.amove_point = nil
+        pdata.attack_target = target
+    elseif cmd == '2' or cmd:find('attack_move', 1, true) or cmd:find('攻击移动', 1, true) then
+        -- A 地板（攻击移动）：推进途中遇敌自动停下开火
+        pdata.move_only = false
+        pdata.attack_target = nil
+        pdata.amove_point = pt
+    elseif cmd == '1' or cmd:find('move', 1, true) or cmd:find('移动', 1, true) then
+        -- 右键点空地：纯赶路，移动中绝不开火
+        pdata.move_only = true
+        pdata.attack_target = nil
+        pdata.amove_point = nil
+    elseif cmd == '4' or cmd == '5' or cmd:find('stop', 1, true) or cmd:find('hold', 1, true)
+        or cmd:find('停止', 1, true) or cmd:find('保持', 1, true) then
+        -- S 停止 / H 保持原位：立刻站定警戒开火
+        pdata.move_only = false
+        pdata.amove_point = nil
+    end
+end
+
 function WeaponSystem.start()
+    -- 拦截 Y3 引擎原生普攻默认伤害，统一由本模块按枪械/穿甲/暴击规则结算，避免双重扣血
+    y3.game:event('单位-受到伤害前', function(_, data)
+        if Combat.in_script_damage or not data or not data.is_normal_hit or not data.source_unit or not data.damage_instance then
+            return
+        end
+        local pdata = find_pdata_by_hero(data.source_unit)
+        if pdata then
+            data.damage_instance:set_damage(0)
+        end
+    end)
+
+    -- 监听魔兽原生移动 / 停止 / 点怪 / A 地板命令
+    y3.game:event('单位-接收命令', function(_, data)
+        on_unit_command(data)
+    end)
+
+    for _, pdata in ipairs(State.get_active_players()) do
+        WeaponSystem.sync_hero_attack(pdata)
+        WeaponSystem.set_attack_locked(pdata, false)
+    end
+
     local dt = GameBalance.TICKS.weapon_loop_sec
     y3.ltimer.loop(dt, function()
         if not State.started or State.ended then
@@ -527,6 +695,8 @@ function WeaponSystem.start()
         for _, pdata in ipairs(State.get_active_players()) do
             if not pdata.downed then
                 update_shooter(pdata, now, dt)
+            else
+                WeaponSystem.set_attack_locked(pdata, true)
             end
         end
     end)

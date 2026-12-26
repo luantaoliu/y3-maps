@@ -1024,6 +1024,40 @@ CASES['大厅UI准备发车与整备期权限'] = function()
     assert(p1.profile.cash == cash_before and p1.profile.talents.vitality == 1, '局内不应允许调用整备期养成指令')
 end
 
+CASES['魔兽式操作移动停火与A地板遇敌停步射击'] = function()
+    local M, State = raid({ map = 1, seed = 582914 })
+    local p = State.players[1]
+    clear_zombies(State)
+    local pt = p.hero:get_point()
+    local _, z_unit = dummy(M, State, 'walker', pt:get_x() + 260, pt:get_y(), 5000)
+
+    -- 1. 右键移动赶路：移动期间绝不开火
+    p.hero:move_to_pos(M.point(pt:get_x() + 800, pt:get_y()))
+    M.fire('单位-接收命令', { unit = p.hero, cmd_type = 'move', point = M.point(pt:get_x() + 800, pt:get_y()) })
+    local mag_before = p.weapons[p.active_slot].mag
+    M.advance(0.6)
+    assert(p.weapons[p.active_slot].mag == mag_before and z_unit.hits == 0, '右键纯移动过程中不应自动开火')
+
+    -- 2. 停下（到达或按 S 停止）：自动警戒开火并播放攻击动画
+    p.hero:stop()
+    M.fire('单位-接收命令', { unit = p.hero, cmd_type = 'stop' })
+    M.advance(0.6)
+    assert(z_unit.hits > 0 and p.hero.last_anim == 'attack1', '停步后未自动警戒开火或未播放攻击动画')
+
+    -- 3. A 地板（攻击移动）：射程内有怪自动停步开火，清光后继续往前推进
+    local dest = M.point(pt:get_x() + 1200, pt:get_y())
+    p.hero:attack_move(dest)
+    M.fire('单位-接收命令', { unit = p.hero, cmd_type = 'attack_move', point = dest })
+    local hits_before = z_unit.hits
+    M.advance(0.35)
+    assert(not p.hero:is_moving() and z_unit.hits > hits_before, 'A 地板遇敌时未自动停步开火')
+
+    -- 4. 引擎原生普攻默认伤害应被拦截，避免与枪械伤害叠算
+    local hp_before = z_unit:get_hp()
+    p.hero:damage({ target = z_unit, type = '物理', damage = 999, common_attack = true })
+    assert(z_unit:get_hp() == hp_before, '原生普攻默认伤害未被拦截，会造成双重伤害')
+end
+
 -- ============================================================================
 
 local name = ...

@@ -196,6 +196,7 @@ local function spawn_squad()
             WeaponSystem.equip(pdata, Balance.PLAYER.starter_weapon, 1, true)
             WeaponSystem.equip(pdata, 'mp5k', 2, false)
             pdata.weapons[2].loan = true
+            WeaponSystem.set_attack_locked(pdata, true)
             local level, title = grant_level_rewards(pdata)
             HudBridge.notify(player, string.format('欢迎归来！地图等级 Lv.%d【%s】', level, title))
         end

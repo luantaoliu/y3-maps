@@ -34,15 +34,33 @@ LobbyUI.on_select_map   = nil
 LobbyUI.on_select_mode  = nil
 
 local TABS = { 'deploy', 'chars', 'talents', 'stash', 'base', 'mall' }
+local TAB_LABELS = {
+    deploy  = '出征选图',
+    chars   = '角色背包',
+    talents = '天赋蓝图',
+    stash   = '营地仓库',
+    base    = '远征基地',
+    mall    = '官方商城',
+}
 local CHAR_ORDER = { 'assault', 'engineer', 'marksman', 'medic', 'scout', 'demoman', 'vanguard', 'turret_master' }
 local TALENT_ORDER = { 'vitality', 'mobility', 'gunsmith', 'fort_mastery', 'scavenger' }
 local HIDEOUT_ORDER = { 'safe_box', 'tactical_rig', 'armory_bench' }
 local GUN_BP_ORDER = { 'm4a1', 'benelli_m4', 'hk416', 'aa12', 'm249', 'awm', 'scar_h', 'm240b' }
 local MODE_ORDER = { 'standard', 'blitz', 'endless_hold' }
 local STASH_PAGE_SIZE = 6
+local CANVAS_CANDIDATES = { 'panel_1', 'main', 'Panel_1', 'canvas' }
 
----@type table<integer, table> pid -> { tab = string, stash_page = integer, bound = boolean }
+---@type table<integer, table> pid -> { tab = string, stash_page = integer, bound = boolean, nodes = table? }
 local ui_state = {}
+
+local function get_state(pid)
+    local st = ui_state[pid]
+    if not st then
+        st = { tab = 'deploy', stash_page = 1, bound = false, nodes = nil }
+        ui_state[pid] = st
+    end
+    return st
+end
 
 local function root_path()
     return (EditorIDs.ui and EditorIDs.ui.lobby_root) or 'deadzone_lobby'
@@ -57,11 +75,196 @@ end
 
 local function get_node(player, rel)
     if not player then return nil end
-    local ok, node = pcall(y3.ui.get_ui, player, child_path(rel))
+    local st = ui_state[player:get_id()]
+    local key = rel or ''
+    if st and st.nodes and st.nodes[key] then
+        return st.nodes[key]
+    end
+    local ok, node = pcall(y3.ui.get_ui, player, child_path(key))
     if ok and node then
         return node
     end
     return nil
+end
+
+local function safe_style(fn)
+    pcall(fn)
+end
+
+---当 Y3 编辑器里尚未手摆 deadzone_lobby 时，用 y3.ui 动态生成一套可直接点击的营地大厅界面
+---@param player Player
+---@param st table
+local function ensure_fallback_ui(player, st)
+    if st.nodes then
+        return
+    end
+    local has_editor_root = pcall(y3.ui.get_ui, player, root_path())
+    if has_editor_root then
+        return
+    end
+    local canvas = nil
+    for _, name in ipairs(CANVAS_CANDIDATES) do
+        local ok, node = pcall(y3.ui.get_ui, player, name)
+        if ok and node and node.create_child then
+            canvas = node
+            break
+        end
+    end
+    if not canvas then
+        return
+    end
+
+    local nodes = {}
+    local W, H = 980, 620
+    local cx, cy = 960, 540
+    safe_style(function()
+        local cw = canvas:get_width()
+        local ch = canvas:get_height()
+        if cw and cw >= 800 then cx = cw / 2 end
+        if ch and ch >= 600 then cy = ch / 2 end
+    end)
+
+    -- 根容器（半透明深色底板）
+    local root = canvas:create_child('图片')
+    safe_style(function()
+        root:set_ui_size(W, H)
+        root:set_pos(cx, cy)
+        root:set_image_color_hex('0F172A', 92)
+    end)
+    nodes[''] = root
+
+    local function add_label(parent, rel, x, y, w, h, text, size, hex)
+        local lbl = parent:create_child('文本')
+        safe_style(function()
+            lbl:set_ui_size(w, h)
+            lbl:set_pos(x, y)
+            lbl:set_font_size(size or 16)
+            lbl:set_text_color_hex(hex or 'E2E8F0', 100)
+            lbl:set_text(text or '')
+        end)
+        if rel then
+            nodes[rel] = lbl
+        end
+        return lbl
+    end
+
+    local function add_btn(parent, rel, x, y, w, h, text, bg_hex, txt_hex)
+        local btn = parent:create_child('按钮')
+        safe_style(function()
+            btn:set_ui_size(w, h)
+            btn:set_pos(x, y)
+            btn:set_image_color_hex(bg_hex or '1E293B', 95)
+        end)
+        local lbl = add_label(btn, rel .. '.txt', w / 2, h / 2, w - 12, h - 6, text or '', 15, txt_hex or 'F8FAFC')
+        nodes[rel] = btn
+        return btn, lbl
+    end
+
+    local function add_page(rel)
+        local page = root:create_child('空节点')
+        safe_style(function()
+            page:set_ui_size(W - 40, H - 150)
+            page:set_pos(W / 2, H / 2 - 35)
+        end)
+        nodes[rel] = page
+        return page
+    end
+
+    -- 顶部标题栏 + 准备按钮
+    add_label(root, 'txt_header', 390, H - 36, 720, 36, '死城撤离 · 营地整备中...', 18, 'FACC15')
+    add_btn(root, 'btn_ready', W - 115, H - 36, 185, 42, '准备出发', '16A34A', 'FFFFFF')
+
+    -- 顶部 6 个页签按钮
+    local tab_w = 148
+    for i, tab_id in ipairs(TABS) do
+        local tx = 96 + (i - 1) * (tab_w + 8)
+        add_btn(root, 'btn_tab_' .. tab_id, tx, H - 88, tab_w, 36, TAB_LABELS[tab_id] or tab_id, '334155', 'E2E8F0')
+    end
+
+    local PW, PH = W - 40, H - 150
+
+    -- 1. 出征选图页
+    local p_deploy = add_page('page_deploy')
+    add_label(p_deploy, nil, 120, PH - 28, 220, 28, '选择战区（队长）', 16, '94A3B8')
+    for map_id = 1, #MapsRoster.LIST do
+        add_btn(p_deploy, 'page_deploy.btn_map_' .. map_id, 155 + (map_id - 1) * 305, PH - 74, 285, 44, '', '1E293B')
+    end
+    add_label(p_deploy, nil, 120, PH - 130, 220, 28, '选择模式（队长）', 16, '94A3B8')
+    for i, mode_id in ipairs(MODE_ORDER) do
+        add_btn(p_deploy, 'page_deploy.btn_mode_' .. mode_id, 155 + (i - 1) * 305, PH - 176, 285, 44, '', '1E293B')
+    end
+    add_label(p_deploy, 'page_deploy.txt_deploy_info', PW / 2, 130, PW - 40, 140, '', 17, 'E2E8F0')
+
+    -- 2. 角色与背包页
+    local p_chars = add_page('page_chars')
+    add_label(p_chars, nil, 120, PH - 24, 220, 26, '出战角色（点击解锁/切换）', 15, '94A3B8')
+    for i, cid in ipairs(CHAR_ORDER) do
+        local col = (i - 1) % 4
+        local row = math.floor((i - 1) / 4)
+        add_btn(p_chars, 'page_chars.btn_char_' .. cid, 120 + col * 232, PH - 68 - row * 54, 220, 44, '', '1E293B')
+    end
+    add_label(p_chars, nil, 120, PH - 186, 220, 26, '战术背包（点击购买穿戴）', 15, '94A3B8')
+    for i, bid in ipairs(MetaUnlocks.BACKPACK_ORDER) do
+        local col = (i - 1) % 3
+        local row = math.floor((i - 1) / 3)
+        add_btn(p_chars, 'page_chars.btn_bag_' .. bid, 160 + col * 305, PH - 230 - row * 54, 290, 44, '', '1E293B')
+    end
+
+    -- 3. 天赋、避难所与枪械蓝图页
+    local p_talents = add_page('page_talents')
+    add_label(p_talents, nil, 110, PH - 20, 200, 24, '永久天赋', 15, '94A3B8')
+    for i, tid in ipairs(TALENT_ORDER) do
+        local col = (i - 1) % 3
+        local row = math.floor((i - 1) / 3)
+        add_btn(p_talents, 'page_talents.btn_talent_' .. tid, 158 + col * 308, PH - 56 - row * 46, 296, 38, '', '1E293B')
+    end
+    add_label(p_talents, nil, 110, PH - 156, 200, 24, '避难所扩容', 15, '94A3B8')
+    for i, uid in ipairs(HIDEOUT_ORDER) do
+        add_btn(p_talents, 'page_talents.btn_upgrade_' .. uid, 158 + (i - 1) * 308, PH - 192, 296, 38, '', '1E293B')
+    end
+    add_label(p_talents, nil, 110, PH - 242, 220, 24, '枪械蓝图（解锁/起装）', 15, '94A3B8')
+    for i, wid in ipairs(GUN_BP_ORDER) do
+        local col = (i - 1) % 4
+        local row = math.floor((i - 1) / 4)
+        add_btn(p_talents, 'page_talents.btn_gun_' .. wid, 120 + col * 232, PH - 280 - row * 48, 220, 40, '', '1E293B')
+    end
+
+    -- 4. 仓库页
+    local p_stash = add_page('page_stash')
+    add_label(p_stash, 'page_stash.txt_stash_summary', 260, PH - 28, 480, 30, '', 16, 'E2E8F0')
+    add_btn(p_stash, 'page_stash.btn_bring_all_forts', 630, PH - 28, 150, 34, '一键带出工事', '2563EB')
+    add_btn(p_stash, 'page_stash.btn_welfare', 800, PH - 28, 130, 34, '领取低保包', 'D97706')
+    for slot = 1, STASH_PAGE_SIZE do
+        local y = PH - 82 - (slot - 1) * 52
+        add_btn(p_stash, 'page_stash.btn_stash_bring_' .. slot, 360, y, 640, 42, '', '1E293B')
+        add_btn(p_stash, 'page_stash.btn_stash_sell_' .. slot, 800, y, 180, 42, '', '7F1D1D')
+    end
+    add_btn(p_stash, 'page_stash.btn_stash_prev', 360, 28, 140, 34, '上一页', '334155')
+    add_btn(p_stash, 'page_stash.btn_stash_next', 540, 28, 140, 34, '下一页', '334155')
+
+    -- 5. 远征基地页
+    local p_base = add_page('page_base')
+    add_label(p_base, 'page_base.txt_base_materials', PW / 2, PH - 28, PW - 40, 30, '', 16, 'FACC15')
+    for i, b in ipairs(ExpeditionCfg.buildings) do
+        local col = (i - 1) % 3
+        local row = math.floor((i - 1) / 3)
+        add_btn(p_base, 'page_base.btn_build_' .. b.id, 158 + col * 308, PH - 82 - row * 56, 296, 46, '', '1E293B')
+    end
+    add_btn(p_base, 'page_base.btn_craft_wall', 260, 62, 260, 46, '车间制造：防爆墙', '0F766E')
+    add_btn(p_base, 'page_base.btn_craft_turret', 620, 62, 260, 46, '车间制造：机枪炮台', '0F766E')
+
+    -- 6. 官方商城与战令页
+    local p_mall = add_page('page_mall')
+    add_label(p_mall, 'page_mall.txt_bp_summary', PW / 2, PH - 24, PW - 40, 28, '', 16, 'FACC15')
+    for i, sku_id in ipairs(PlatformStoreCfg.SKU_ORDER) do
+        if i <= 18 then
+            local col = (i - 1) % 3
+            local row = math.floor((i - 1) / 3)
+            add_btn(p_mall, 'page_mall.btn_sku_' .. sku_id, 158 + col * 308, PH - 68 - row * 48, 296, 40, '', '1E293B')
+        end
+    end
+
+    st.nodes = nodes
 end
 
 local function set_text(player, rel, text)
@@ -96,15 +299,6 @@ local function bind_click(player, rel, handler)
             end
         end)
     end)
-end
-
-local function get_state(pid)
-    local st = ui_state[pid]
-    if not st then
-        st = { tab = 'deploy', stash_page = 1, bound = false }
-        ui_state[pid] = st
-    end
-    return st
 end
 
 local function get_discount(prof)
@@ -159,9 +353,17 @@ function LobbyUI.refresh_player(pdata)
     ))
     set_text(player, 'btn_ready.txt', is_ready and '取消准备 (已就绪)' or '准备出发')
 
-    -- 页签显隐
+    -- 页签显隐与当前页签高亮
     for _, id in ipairs(TABS) do
         set_visible(player, 'page_' .. id, id == st.tab)
+        if st.nodes then
+            local tab_btn = get_node(player, 'btn_tab_' .. id)
+            if tab_btn then
+                safe_style(function()
+                    tab_btn:set_image_color_hex(id == st.tab and '2563EB' or '334155', 95)
+                end)
+            end
+        end
     end
 
     -- 1. 出征选图页
@@ -293,6 +495,7 @@ function LobbyUI.bind_player(pdata)
     if st.bound then
         return
     end
+    ensure_fallback_ui(player, st)
     st.bound = true
 
     -- 顶栏：准备按钮 + 6 个页签

@@ -18,6 +18,7 @@ local State   = require(ROOT .. 'scripts.core.state')
 local Combat = {
     WORLD = { team = 'world' },
     HORDE = { team = 'zombie' },
+    in_script_damage = false,
 }
 
 -- 这些伤害渠道计入「爆破击杀」类悬赏
@@ -61,15 +62,22 @@ function Combat.hit_zombie(zdata, raw, info)
     local attacker = usable(info.attacker)
         or (info.source and info.source.pdata and usable(info.source.pdata.hero))
         or target
-    attacker:damage({
-        target        = target,
-        type          = '真实',
-        damage        = final,
-        text_type     = info.critical and '真实伤害' or '物理伤害',
-        common_attack = info.common_attack or false,
-        critical      = info.critical or false,
-        no_miss       = true,
-    })
+    Combat.in_script_damage = true
+    local ok, err = pcall(function()
+        attacker:damage({
+            target        = target,
+            type          = '真实',
+            damage        = final,
+            text_type     = info.critical and '真实伤害' or '物理伤害',
+            common_attack = info.common_attack or false,
+            critical      = info.critical or false,
+            no_miss       = true,
+        })
+    end)
+    Combat.in_script_damage = false
+    if not ok then
+        error(err, 0)
+    end
     return final
 end
 

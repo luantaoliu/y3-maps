@@ -132,7 +132,7 @@ function Mock.install(opts)
     unit_meta.__index = function(_, k)
         local v = unit_meta[k]
         if v == nil and k ~= 'dest' and k ~= 'removed' and k ~= 'dead' and k ~= 'hit' and k ~= 'hit_type' and k ~= 'hit_text'
-            and k ~= 'model' and k ~= 'scale' and k ~= 'vision' and k ~= 'on_death' then
+            and k ~= 'model' and k ~= 'scale' and k ~= 'vision' and k ~= 'on_death' and k ~= 'moving' and k ~= 'last_anim' then
             error('y3 mock: 单位没有 ' .. tostring(k), 2)
         end
         return v
@@ -146,9 +146,12 @@ function Mock.install(opts)
     function unit_meta:is_exist() return not self.removed end
     function unit_meta:is_alive() return not self.removed and not self.dead end
     function unit_meta:remove() self.removed = true M.units[self.id] = nil end
-    function unit_meta:stop() self.dest = nil end
-    function unit_meta:attack_move(p) assert(p.x) self.dest = p end
-    function unit_meta:move_to_pos(p) assert(p.x) self.dest = p end
+    function unit_meta:stop() self.dest = nil self.moving = false end
+    function unit_meta:attack_move(p) assert(p.x) self.dest = p self.moving = true end
+    function unit_meta:attack_target(t) assert(t and t.pt) self.dest = t.pt self.moving = true end
+    function unit_meta:move_to_pos(p) assert(p.x) self.dest = p self.moving = true end
+    function unit_meta:is_moving() return rawget(self, 'moving') == true end
+    function unit_meta:play_animation(name) self.last_anim = name end
     function unit_meta:add_tag() end
     function unit_meta:add_state(name)
         local states = rawget(self, 'states') or {}
