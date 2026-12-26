@@ -22,7 +22,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
 REPO_ROOT = BASE.parents[1]
-LUALIB = REPO_ROOT / "engine" / "y3-lualib"
+LUALIB = REPO_ROOT / "libs" / "y3-lualib"
 
 FORBIDDEN_PATTERNS = [
     (r"\bGameAPI\.", "禁止直接调用底层 GameAPI.*，请统一使用 y3.* 框架接口"),
@@ -132,7 +132,7 @@ def lualib_names():
 
 def check_api(sources, errors, warnings):
     if not LUALIB.is_dir():
-        warnings.append("找不到 engine/y3-lualib，跳过接口存在性检查")
+        warnings.append("找不到 libs/y3-lualib，跳过接口存在性检查")
         return
     names, modules = lualib_names()
     local = set(STRING_METHODS)

@@ -11,10 +11,16 @@ logs/
 temp/
 cache/
 
-# 引擎本体、安装包与便携软件体积巨大，只存在移动硬盘，不进 Git
-engine/y3-editor/
-engine/vscode-portable/
-engine/installers/
+# 防止误提交旧版工具目录、安装包和虚拟机
+/engine/
+/installers/
+/vscode-portable/
+/y3-editor/
+*.pvm/
+*.iso
+*.msi
+*.exe
+*.dmg
 
 # VS Code 本地个人配置（如需共享可移除）
 .vscode/

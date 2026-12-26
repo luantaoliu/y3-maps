@@ -3,7 +3,7 @@
 > **文档定位（致执行 AI Agent 的重要授权说明）**：  
 > 1. 本文档定义的是 **v2.0 核心玩法目标、审美取向、认知负荷节奏与底层架构原则**，**并非限制死代码写法的机械教条**。  
 > 2. **架构自主权授予**：你在接手执行时，若评估发现现有 `v1.4` 代码框架存在耦合、历史包袱或不合理之处，或者你有更优雅、更现代、可扩展性更强的底层实现方案（如更纯粹的组件属性驱动 ECS、规则矩阵、空间索引、状态机或事件调度），**完全授权并鼓励你按更优的代码架构重构与落地**。  
-> 3. **Y3 引擎规范前置参考**：开发过程中请结合本仓库内置的 Y3 引擎规范与技能库（`engine/y3-maker-config/rules/rules.mdc`、`engine/y3-maker-config/rules/api-safety.mdc`、`engine/y3-maker-config/skills/y3-game-spec/feasibility-redlines.md`、`engine/y3-lualib/doc/API/`）。
+> 3. **Y3 引擎规范前置参考**：开发过程中请结合本仓库内置的 Y3 引擎规范与技能库（`libs/y3-maker-config/rules/rules.mdc`、`libs/y3-maker-config/rules/api-safety.mdc`、`libs/y3-maker-config/skills/y3-game-spec/feasibility-redlines.md`、`libs/y3-lualib/doc/API/`）。
 
 ---
 

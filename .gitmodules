@@ -1,6 +1,6 @@
-[submodule "engine/y3-lualib"]
-	path = engine/y3-lualib
+[submodule "libs/y3-lualib"]
+	path = libs/y3-lualib
 	url = https://github.com/y3-editor/y3-lualib.git
-[submodule "engine/y3-maker-config"]
-	path = engine/y3-maker-config
+[submodule "libs/y3-maker-config"]
+	path = libs/y3-maker-config
 	url = https://github.com/y3-editor/y3-maker-config.git
