@@ -46,7 +46,8 @@ if opts.chaos then
         end
     end
 end
-M.advance(Balance.lobby_seconds + 0.01)
+for pid = 1, opts.players do M.chat('-ready', pid) end
+M.advance(0.01)
 assert(State.started and State.current_map_id == opts.map, '没有进入指定城市')
 
 local GUNS = { 'aa12', 'm32_gl', 'flamethrower', 'barrett_m82', 'm134_minigun', 'mp5sd', 'awm' }

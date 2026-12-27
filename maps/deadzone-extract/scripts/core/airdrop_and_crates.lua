@@ -170,6 +170,18 @@ function INTERACT.crate(pdata, obj, search_fn)
     end)
 end
 
+function AirdropAndCrates.nearby_label(here)
+    local labels = {crate='物资箱', airdrop='空投箱', relic='队友遗物'}
+    local dist, label = Balance.interact_radius, nil
+    for _,obj in ipairs(interactables) do
+        if not obj.gone then
+            local d = here:get_distance_with(obj.point)
+            if d <= dist then label, dist = labels[obj.kind], d end
+        end
+    end
+    return label
+end
+
 ---与最近的物资交互（F 键）
 ---@param pdata table
 ---@param search_fn fun(pdata: table, obj: table, consume: function)

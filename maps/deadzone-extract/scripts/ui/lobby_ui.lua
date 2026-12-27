@@ -27,7 +27,11 @@ local CampShop           = require(ROOT .. 'scripts.meta.camp_shop')
 local StashAndLoadout    = require(ROOT .. 'scripts.meta.stash_and_loadout')
 local PlatformStore      = require(ROOT .. 'scripts.meta.platform_store')
 
+local Style = require(ROOT .. 'scripts.ui.camp_style')
+local Art = require(ROOT .. 'configs.camp_art')
 local LobbyUI = {}
+local MODE_LABELS = {standard='标准搜打撤', blitz='快速撤离', endless_hold='无尽防守'}
+local function city_name(cfg) return (cfg.name:gsub('^图%d+ · ', '')) end
 
 LobbyUI.on_toggle_ready = nil
 LobbyUI.on_select_map   = nil
@@ -48,7 +52,7 @@ local HIDEOUT_ORDER = { 'safe_box', 'tactical_rig', 'armory_bench' }
 local GUN_BP_ORDER = { 'm4a1', 'benelli_m4', 'hk416', 'aa12', 'm249', 'awm', 'scar_h', 'm240b' }
 local MODE_ORDER = { 'standard', 'blitz', 'endless_hold' }
 local STASH_PAGE_SIZE = 6
-local CANVAS_CANDIDATES = { 'panel_1', 'main', 'Panel_1', 'canvas' }
+local CANVAS_CANDIDATES = { 'Main', 'panel_2', 'panel_1', 'main', 'Panel_1', 'canvas' }
 
 ---@type table<integer, table> pid -> { tab = string, stash_page = integer, bound = boolean, nodes = table? }
 local ui_state = {}
@@ -98,8 +102,8 @@ local function ensure_fallback_ui(player, st)
     if st.nodes then
         return
     end
-    local has_editor_root = pcall(y3.ui.get_ui, player, root_path())
-    if has_editor_root then
+    local found, editor_root = pcall(y3.ui.get_ui, player, root_path())
+    if found and editor_root then
         return
     end
     local canvas = nil
@@ -115,7 +119,7 @@ local function ensure_fallback_ui(player, st)
     end
 
     local nodes = {}
-    local W, H = 980, 620
+    local W, H = 1620, 940
     local cx, cy = 960, 540
     safe_style(function()
         local cw = canvas:get_width()
@@ -124,15 +128,16 @@ local function ensure_fallback_ui(player, st)
         if ch and ch >= 600 then cy = ch / 2 end
     end)
 
-    -- 根容器（半透明深色底板）
-    local root = canvas:create_child('图片')
-    safe_style(function()
-        root:set_ui_size(W, H)
-        root:set_pos(cx, cy)
-        root:set_image_color_hex('0F172A', 92)
-    end)
-    nodes[''] = root
-
+    local cover = Style.rect(canvas,cx,cy,cx*2+8,cy*2+8,'091219')
+    if cover.set_intercepts_operations then cover:set_intercepts_operations(true) end
+    Style.texture(cover,Art.harbor)
+    local root = cover:create_child('空节点')
+    root:set_ui_size(W,H)
+    root:set_pos(cx+4,cy+4)
+    local scale = math.min(1,cx*2/1660,cy*2/1000)
+    if scale < 1 and root.set_widget_relative_scale then root:set_widget_relative_scale(scale,scale) end
+    nodes[''] = cover
+    local rect = Style.rect
     local function add_label(parent, rel, x, y, w, h, text, size, hex)
         local lbl = parent:create_child('文本')
         safe_style(function()
@@ -142,91 +147,131 @@ local function ensure_fallback_ui(player, st)
             lbl:set_text_color_hex(hex or 'E2E8F0', 100)
             lbl:set_text(text or '')
         end)
+        Style.align(lbl, '左')
         if rel then
             nodes[rel] = lbl
         end
         return lbl
     end
 
-    local function add_btn(parent, rel, x, y, w, h, text, bg_hex, txt_hex)
+    local function button(parent,rel,x,y,w,h,color)
         local btn = parent:create_child('按钮')
-        safe_style(function()
-            btn:set_ui_size(w, h)
-            btn:set_pos(x, y)
-            btn:set_image_color_hex(bg_hex or '1E293B', 95)
-        end)
-        local lbl = add_label(btn, rel .. '.txt', w / 2, h / 2, w - 12, h - 6, text or '', 15, txt_hex or 'F8FAFC')
+        btn:set_ui_size(w,h)
+        btn:set_pos(x,y)
         nodes[rel] = btn
-        return btn, lbl
+        nodes[rel .. '.skin'] = Style.skin(btn,w,h,color)
+        Style.texture(nodes[rel .. '.skin'],color=='1E293B' and Art.steel or Art.bronze)
+        return btn
+    end
+
+    local function add_btn(parent,rel,x,y,w,h,text,bg,fg)
+        local btn = button(parent,rel,x,y,w,h,bg)
+        local lbl = add_label(btn,rel .. '.txt',w/2,h/2,w-8,h-2,text or '',
+            rel=='btn_ready' and 31 or (rel:find('btn_tab_') and 23 or 16),fg or 'F4F6F3')
+        Style.align(lbl)
+        return btn,lbl
     end
 
     local function add_page(rel)
         local page = root:create_child('空节点')
         safe_style(function()
-            page:set_ui_size(W - 40, H - 150)
-            page:set_pos(W / 2, H / 2 - 35)
+            page:set_ui_size(940,510)
+            page:set_pos(840, 462)
         end)
         nodes[rel] = page
         return page
     end
 
-    -- 顶部标题栏 + 准备按钮
-    add_label(root, 'txt_header', 390, H - 36, 720, 36, '死城撤离 · 营地整备中...', 18, 'FACC15')
-    add_btn(root, 'btn_ready', W - 115, H - 36, 185, 42, '准备出发', '16A34A', 'FFFFFF')
-
-    -- 顶部 6 个页签按钮
-    local tab_w = 148
-    for i, tab_id in ipairs(TABS) do
-        local tx = 96 + (i - 1) * (tab_w + 8)
-        add_btn(root, 'btn_tab_' .. tab_id, tx, H - 88, tab_w, 36, TAB_LABELS[tab_id] or tab_id, '334155', 'E2E8F0')
+    Style.art(root,810,892,1620,94,Art.steel)
+    add_label(root,nil,160,898,240,48,'死城撤离',36,'FFDC92')
+    add_label(root,nil,160,866,236,22,'D E A D Z O N E     /     01',14,'D2B792')
+    for i,tab in ipairs(TABS) do
+        add_btn(root,'btn_tab_' .. tab,333+(i-1)*174,892,172,78,TAB_LABELS[tab])
     end
+    Style.align(add_label(root,'txt_header',1450,892,266,68,'',20,'FFDD91'))
+    Style.frame(root,148,740,288,116)
+    add_label(root,'txt_team',151,760,256,32,'',19,'FFE1A7')
+    add_label(root,'txt_wait',151,719,256,32,'',17,'FFC362')
+    Style.frame(root,840,488,998,624)
+    Style.art(root,840,755,980,72,Art.bronze)
+    add_label(root,'section',561,755,360,52,'',27,'FFDB92')
+    Style.align(add_label(root,'txt_pick',1050,755,490,40,'',20,'F4E9D2'),'右')
+    Style.frame(root,1488,488,258,624)
+    Style.art(root,1488,755,244,72,Art.bronze)
+    Style.align(add_label(root,nil,1488,755,224,42,'出战干员',22,'FFDB92'))
+    rect(root,1488,582,162,244,'987247')
+    nodes.portrait = Style.art(root,1488,582,156,238,Art.assault)
+    Style.align(add_label(root,'operator',1488,431,235,36,'',21,'FFE2AD'))
+    Style.align(add_label(root,'skill',1488,394,235,28,'',17,'8EDCCB'))
+    rect(root,1488,366,208,2,'644F39')
+    add_label(root,'record',1488,277,208,146,'',18,'E4D9C7')
+    add_btn(root,'btn_ready',840,86,340,92,'准备出发','F3BA58','14212B')
 
-    local PW, PH = W - 40, H - 150
-
-    -- 1. 出征选图页
+    local PW,PH = 940,510
     local p_deploy = add_page('page_deploy')
-    add_label(p_deploy, nil, 120, PH - 28, 220, 28, '选择战区（队长）', 16, '94A3B8')
-    for map_id = 1, #MapsRoster.LIST do
-        add_btn(p_deploy, 'page_deploy.btn_map_' .. map_id, 155 + (map_id - 1) * 305, PH - 74, 285, 44, '', '1E293B')
+    for id,cfg in ipairs(MapsRoster.LIST) do
+        local key = 'page_deploy.btn_map_' .. id
+        local card = button(p_deploy,key,164,431-(id-1)*175,326,158,'1E293B')
+        nodes[key .. '.skin'] = rect(card,163,79,326,158,'635448')
+        Style.art(card,163,105,318,98,({Art.zone1,Art.zone2,Art.zone3})[id])
+        rect(card,163,46,318,84,'211C19')
+        add_label(card,key .. '.txt',114,62,192,36,city_name(cfg),24,'FFE5A7')
+        Style.align(add_label(card,key .. '.status',251,62,108,30,'',17,'FFF2D2'),'右')
+        add_label(card,key .. '.detail',164,25,290,28,'',16,'E3D3BD')
     end
-    add_label(p_deploy, nil, 120, PH - 130, 220, 28, '选择模式（队长）', 16, '94A3B8')
-    for i, mode_id in ipairs(MODE_ORDER) do
-        add_btn(p_deploy, 'page_deploy.btn_mode_' .. mode_id, 155 + (i - 1) * 305, PH - 176, 285, 44, '', '1E293B')
+    local function intel(key,y,text,size,color)
+        add_label(p_deploy,key,655,y,560,36,text,size,color)
     end
-    add_label(p_deploy, 'page_deploy.txt_deploy_info', PW / 2, 130, PW - 40, 140, '', 17, 'E2E8F0')
+    intel('mission',482,'',30,'FFCA6F')
+    intel('brief',435,'',19,'F2E8D5')
+    intel('reward',396,'',18,'9FD8CD')
+    rect(p_deploy,652,364,564,2,'624730')
+    intel(nil,331,'行动模式    /    队长选择，全队均须解锁战区',18,'DFBD86')
+    for i,mode in ipairs(MODE_ORDER) do
+        local key = 'page_deploy.btn_mode_' .. mode
+        local btn = button(p_deploy,key,652,276-(i-1)*69,570,62,'334155')
+        add_label(btn,key .. '.txt',112,31,164,32,MODE_LABELS[mode],21,'FFE1AE')
+        add_label(btn,key .. '.hint',307,31,274,32,'',17,'F5EEDF')
+        Style.align(add_label(btn,key .. '.status',494,31,92,32,'',16,'FFE1AE'),'右')
+    end
+    intel(nil,74,'整备清单',18,'DFBD86')
+    intel('page_deploy.txt_deploy_info',31,'',16,'E8DDCA')
 
     -- 2. 角色与背包页
     local p_chars = add_page('page_chars')
-    add_label(p_chars, nil, 120, PH - 24, 220, 26, '出战角色（点击解锁/切换）', 15, '94A3B8')
+    add_label(p_chars, nil, 120, PH - 24, 220, 26, '出战角色（点击解锁/切换）', 15, 'DAB781')
     for i, cid in ipairs(CHAR_ORDER) do
         local col = (i - 1) % 4
         local row = math.floor((i - 1) / 4)
-        add_btn(p_chars, 'page_chars.btn_char_' .. cid, 120 + col * 232, PH - 68 - row * 54, 220, 44, '', '1E293B')
+        local key = 'page_chars.btn_char_' .. cid
+        local card = button(p_chars,key,120+col*232,PH-116-row*145,224,138,'1E293B')
+        Style.art(card,45,69,74,122,Art[cid])
+        Style.align(add_label(card,key .. '.txt',152,69,134,118,'',17,'FFE3AB'))
     end
-    add_label(p_chars, nil, 120, PH - 186, 220, 26, '战术背包（点击购买穿戴）', 15, '94A3B8')
+    add_label(p_chars, nil, 120, PH - 356, 220, 26, '战术背包（点击购买穿戴）', 15, 'DAB781')
     for i, bid in ipairs(MetaUnlocks.BACKPACK_ORDER) do
         local col = (i - 1) % 3
         local row = math.floor((i - 1) / 3)
-        add_btn(p_chars, 'page_chars.btn_bag_' .. bid, 160 + col * 305, PH - 230 - row * 54, 290, 44, '', '1E293B')
+        add_btn(p_chars, 'page_chars.btn_bag_' .. bid, 160 + col * 305, PH - 404 - row * 57, 290, 44, '', '1E293B')
     end
 
     -- 3. 天赋、避难所与枪械蓝图页
     local p_talents = add_page('page_talents')
-    add_label(p_talents, nil, 110, PH - 20, 200, 24, '永久天赋', 15, '94A3B8')
+    add_label(p_talents, nil, 110, PH - 20, 200, 24, '永久天赋', 15, 'DAB781')
     for i, tid in ipairs(TALENT_ORDER) do
         local col = (i - 1) % 3
         local row = math.floor((i - 1) / 3)
         add_btn(p_talents, 'page_talents.btn_talent_' .. tid, 158 + col * 308, PH - 56 - row * 46, 296, 38, '', '1E293B')
     end
-    add_label(p_talents, nil, 110, PH - 156, 200, 24, '避难所扩容', 15, '94A3B8')
+    add_label(p_talents, nil, 110, PH - 156, 200, 24, '避难所扩容', 15, 'DAB781')
     for i, uid in ipairs(HIDEOUT_ORDER) do
         add_btn(p_talents, 'page_talents.btn_upgrade_' .. uid, 158 + (i - 1) * 308, PH - 192, 296, 38, '', '1E293B')
     end
-    add_label(p_talents, nil, 110, PH - 242, 220, 24, '枪械蓝图（解锁/起装）', 15, '94A3B8')
+    add_label(p_talents, nil, 110, PH - 242, 220, 24, '枪械蓝图（解锁/起装）', 15, 'DAB781')
     for i, wid in ipairs(GUN_BP_ORDER) do
         local col = (i - 1) % 4
         local row = math.floor((i - 1) / 4)
-        add_btn(p_talents, 'page_talents.btn_gun_' .. wid, 120 + col * 232, PH - 280 - row * 48, 220, 40, '', '1E293B')
+        add_btn(p_talents, 'page_talents.btn_gun_' .. wid, 120 + col * 232, PH - 300 - row * 78, 220, 68, '', '1E293B')
     end
 
     -- 4. 仓库页
@@ -257,19 +302,23 @@ local function ensure_fallback_ui(player, st)
     local p_mall = add_page('page_mall')
     add_label(p_mall, 'page_mall.txt_bp_summary', PW / 2, PH - 24, PW - 40, 28, '', 16, 'FACC15')
     for i, sku_id in ipairs(PlatformStoreCfg.SKU_ORDER) do
-        if i <= 18 then
-            local col = (i - 1) % 3
-            local row = math.floor((i - 1) / 3)
-            add_btn(p_mall, 'page_mall.btn_sku_' .. sku_id, 158 + col * 308, PH - 68 - row * 48, 296, 40, '', '1E293B')
-        end
+        local col,row = (i-1)%4,(i-1)//4
+        add_btn(p_mall,'page_mall.btn_sku_' .. sku_id,117+col*235,424-row*60,230,56,'','1E293B')
     end
-
+    add_label(p_mall,'sku_detail',357,59,694,108,'',17,'F8E1B5')
+    add_btn(p_mall,'buy_sku',823,55,206,58,'查看购买','D97706')
     st.nodes = nodes
 end
 
 local function set_text(player, rel, text)
     local node = get_node(player, rel)
     if node then
+        local st = ui_state[player:get_id()]
+        if st and st.nodes then
+            st.last_text = st.last_text or {}
+            if st.last_text[rel] == text then return end
+            st.last_text[rel] = text
+        end
         pcall(function() node:set_text(text) end)
     end
 end
@@ -332,7 +381,7 @@ end
 ---刷新单个玩家的全部大厅 UI 文案与状态
 ---@param pdata table
 function LobbyUI.refresh_player(pdata)
-    if not pdata or not pdata.player or State.started then
+    if not pdata or pdata.left or pdata.offline or not pdata.player or State.started then
         return
     end
     local player = pdata.player
@@ -341,52 +390,102 @@ function LobbyUI.refresh_player(pdata)
     local disc = get_discount(prof)
     local lv, title = ModesAndPerks.calc_map_level(prof.map_exp or 0)
     local ready_cnt, total_cnt = count_ready()
-    local is_ready = State.lobby_ready[pdata.player_id] == true
-    local map_cfg = MapsRoster.get(State.current_map_id)
-    local mode_cfg = State.game_mode_cfg or ModesAndPerks.MODES.standard
-
-    -- 顶栏总览与准备按钮
-    set_text(player, 'txt_header', string.format(
-        '资金 $%d | Lv.%d【%s】| %s · %s | 准备 %d/%d | %ds 后出发',
-        prof.cash or 0, lv, title, map_cfg.name, mode_cfg.name,
-        ready_cnt, math.max(1, total_cnt), math.max(0, math.ceil(State.lobby_left_sec or 0))
-    ))
-    set_text(player, 'btn_ready.txt', is_ready and '取消准备 (已就绪)' or '准备出发')
-
-    -- 页签显隐与当前页签高亮
-    for _, id in ipairs(TABS) do
-        set_visible(player, 'page_' .. id, id == st.tab)
-        if st.nodes then
-            local tab_btn = get_node(player, 'btn_tab_' .. id)
-            if tab_btn then
-                safe_style(function()
-                    tab_btn:set_image_color_hex(id == st.tab and '2563EB' or '334155', 95)
-                end)
-            end
+    local waiting = {}
+    for id,member in y3.util.sortPairs(State.players) do
+        if not member.left and not State.lobby_ready[id] then
+            waiting[#waiting + 1] = 'P' .. id .. (member.offline and '掉线' or '')
         end
     end
+    local is_ready = State.lobby_ready[pdata.player_id] == true
+    local map_cfg = MapsRoster.get(State.current_map_id)
 
-    -- 1. 出征选图页
-    for map_id = 1, #MapsRoster.LIST do
-        local mcfg = MapsRoster.LIST[map_id]
-        local unlocked = MapsRoster.is_unlocked(prof, map_id)
-        local mark = (State.current_map_id == map_id) and '[已选] ' or (unlocked and '' or '[未解锁] ')
-        set_text(player, 'page_deploy.btn_map_' .. map_id .. '.txt', mark .. mcfg.name)
-        set_enabled(player, 'page_deploy.btn_map_' .. map_id, pdata.player_id == State.leader)
+    -- 顶栏总览与准备按钮
+    local function tint(key,active,normal)
+        if not st.nodes then return end
+        local id = active and Art.gold or normal or Art.bronze
+        st.texture = st.texture or {}
+        if st.texture[key]==id then return end
+        st.texture[key] = id
+        Style.texture(st.nodes[key .. '.skin'],id)
+        for _,field in ipairs({'.txt','.hint','.status'}) do
+            local label = st.nodes[key .. field]
+            if label then label:set_text_color_hex(active and '14212B' or 'FFE9C2',100) end
+        end
     end
-    for _, mode_id in ipairs(MODE_ORDER) do
-        local mcfg = ModesAndPerks.MODES[mode_id]
-        local mark = (State.game_mode_id == mode_id) and '[已选] ' or ''
-        set_text(player, 'page_deploy.btn_mode_' .. mode_id .. '.txt', mark .. mcfg.name)
-        set_enabled(player, 'page_deploy.btn_mode_' .. mode_id, pdata.player_id == State.leader)
+    set_text(player,'txt_header',string.format('Lv.%d   %s\n营地资金   $%d',lv,title,prof.cash or 0))
+    if st.nodes then
+        set_text(player,'txt_team',string.format('小队准备   %d / %d      队长  P%d',ready_cnt,total_cnt,State.leader or 1))
+        set_text(player,'txt_wait',#waiting > 0 and ('等待  ' .. table.concat(waiting,'  ')) or '全员就绪')
+        set_text(player,'txt_pick',city_name(map_cfg) .. '   /   ' .. MODE_LABELS[State.game_mode_id])
+    end
+    set_text(player,'btn_ready.txt',is_ready and '取消准备' or '准备出发')
+    tint('btn_ready',not is_ready)
+    if st.nodes then
+        set_text(player,'section',TAB_LABELS[st.tab])
+        set_text(player,'mission',map_cfg.name .. '    /    ' .. map_cfg.difficulty.name)
+        set_text(player,'brief',map_cfg.subtitle)
+        set_text(player,'reward',string.format('首次通关奖励   $%d       物资倍率   ×%.2f',map_cfg.difficulty.first_clear_cash,map_cfg.difficulty.loot_mult))
+        set_text(player,'record',string.format('累计击杀      %d\n\n成功撤离      %d / %d\n\n单局最高      $%d',
+            prof.total_kills or 0,prof.raids_won or 0,prof.raids_played or 0,prof.best_single_loot or 0))
+    end
+    for _,id in ipairs(TABS) do
+        set_visible(player,'page_' .. id,id==st.tab)
+        tint('btn_tab_' .. id,id==st.tab)
+    end
+
+    local progress = {}
+    for id,cfg in ipairs(MapsRoster.LIST) do
+        local key = 'page_deploy.btn_map_' .. id
+        local selected = State.current_map_id == id
+        local unlocked = MapsRoster.is_unlocked(prof,id)
+        local wins = (prof.map_extracts or {})[tostring(id)] or 0
+        local rule = cfg.unlock_rule
+        local detail = string.format('%s   /   成功撤离 %d 次',cfg.difficulty.name,wins)
+        if not unlocked then
+            local n = (prof.map_extracts or {})[tostring(rule.prev_map_id)] or 0
+            detail = string.format('图%d 撤离 %d/%d',rule.prev_map_id,n,rule.min_extracts)
+            if rule.min_cash > 0 then detail = detail .. '   或资金 $' .. rule.min_cash end
+        end
+        local status = selected and '已选中' or (unlocked and '可进入' or '未解锁')
+        progress[id] = city_name(cfg) .. '  ' .. detail
+        if st.nodes then
+            set_text(player,key .. '.status',status)
+            set_text(player,key .. '.detail',detail)
+            st.nodes[key .. '.status']:set_text_color_hex(selected and 'FFCC74' or (unlocked and '81E0C5' or 'BFCCD3'),100)
+            st.nodes[key .. '.skin']:set_image_color_hex(selected and 'FFBE42' or '635448',100)
+        else
+            set_text(player,key .. '.txt',status .. '  ' .. city_name(cfg))
+        end
+        set_enabled(player,key,pdata.player_id == State.leader)
+    end
+    local hints = {standard=string.format('搜集物资  /  %d 分钟',map_cfg.rules.deadline_sec // 60),
+        blitz='快速搜刮  /  15 分钟',endless_hold='守住阵地  /  每 5 波可撤离'}
+    for _,mode in ipairs(MODE_ORDER) do
+        local key = 'page_deploy.btn_mode_' .. mode
+        local selected = State.game_mode_id == mode
+        if st.nodes then
+            tint(key,selected,Art.steel)
+            set_text(player,key .. '.hint',hints[mode])
+            set_text(player,key .. '.status',selected and '已选中' or '')
+        else
+            set_text(player,key .. '.txt',(selected and '[已选] ' or '') .. MODE_LABELS[mode])
+        end
+        set_enabled(player,key,pdata.player_id == State.leader)
     end
     local bp = MetaUnlocks.get_backpack(prof.equipped_backpack or 'canvas_sling')
     local ccfg = MetaUnlocks.get_character(prof.selected_char or 'assault')
-    set_text(player, 'page_deploy.txt_deploy_info', string.format(
-        '当前战区：%s（%s）\n当前模式：%s\n出战角色：%s | 背包：%s (%d/%d格) | 安全箱 %d 格',
-        map_cfg.name, map_cfg.difficulty.name, mode_cfg.name,
-        ccfg.name, bp.name, #(pdata.bag or {}), pdata.bag_limit or 8, pdata.safe_limit or 2
-    ))
+    if st.nodes then
+        if st.portrait ~= ccfg.id then
+            Style.texture(st.nodes.portrait,Art[ccfg.id])
+            st.portrait = ccfg.id
+        end
+        set_text(player,'operator',ccfg.name)
+        set_text(player,'skill',ccfg.skill.name .. '   /   ' .. ccfg.skill.cooldown .. ' 秒')
+    end
+    local info = string.format('出战   %s      /      %s   %d/%d 格      /      安全箱   %d 格',
+        ccfg.name,bp.name,#(pdata.bag or {}),pdata.bag_limit or 8,pdata.safe_limit or 2)
+    if not st.nodes then info = info .. '\n' .. table.concat(progress,'\n') end
+    set_text(player,'page_deploy.txt_deploy_info',info)
 
     -- 2. 角色与背包页
     for _, cid in ipairs(CHAR_ORDER) do
@@ -395,7 +494,8 @@ function LobbyUI.refresh_player(pdata)
             or PlatformStore.is_char_purchased(player, cid)
         local tag = (prof.selected_char == cid) and '[出战中]'
             or (owned and '[选择]' or string.format('[$%d]', math.floor(ch.unlock_cost * disc)))
-        set_text(player, 'page_chars.btn_char_' .. cid .. '.txt', ch.name .. ' ' .. tag)
+        tint('page_chars.btn_char_' .. cid,prof.selected_char==cid,Art.steel)
+        set_text(player, 'page_chars.btn_char_' .. cid .. '.txt', ch.name:gsub(' · ','\n') .. '\n' .. tag)
     end
     for _, bid in ipairs(MetaUnlocks.BACKPACK_ORDER) do
         local b = MetaUnlocks.BACKPACKS[bid]
@@ -427,7 +527,7 @@ function LobbyUI.refresh_player(pdata)
         local nxt = u.levels[cur + 1]
         local tail = nxt and string.format('$%d', math.floor(nxt.cost * disc)) or 'MAX'
         set_text(player, 'page_talents.btn_upgrade_' .. uid .. '.txt',
-            string.format('%s Lv.%d (%s)', u.name, cur, tail))
+            string.format('%s Lv.%d (%s)', u.name:gsub('（.*）',''), cur, tail))
     end
     for _, wid in ipairs(GUN_BP_ORDER) do
         local bp_cfg = MetaUnlocks.GUN_BLUEPRINTS[wid]
@@ -436,7 +536,7 @@ function LobbyUI.refresh_player(pdata)
         local price = math.floor((unlocked and bp_cfg.buy_price or bp_cfg.unlock_cost) * disc)
         local verb = unlocked and '购买' or '解锁'
         set_text(player, 'page_talents.btn_gun_' .. wid .. '.txt',
-            string.format('%s [%s $%d]', wcfg and wcfg.cn_name or wid, verb, price))
+            string.format('%s\n%s  $%d', wcfg and wcfg.cn_name or wid, verb, price))
     end
 
     -- 4. 仓库页（分页展示）
@@ -482,7 +582,16 @@ function LobbyUI.refresh_player(pdata)
         local cfg = PlatformStoreCfg.SKUS[sku_id]
         local owned, cnt = PlatformStore.has_sku(player, sku_id)
         local tag = owned and (cfg.kind == 'consumable' and ('持有×' .. cnt) or '已拥有') or ('¥' .. cfg.price_rmb)
-        set_text(player, 'page_mall.btn_sku_' .. sku_id .. '.txt', string.format('%s [%s]', cfg.name, tag))
+        if st.nodes then
+            st.sku = st.sku or PlatformStoreCfg.SKU_ORDER[1]
+            tint('page_mall.btn_sku_' .. sku_id,st.sku==sku_id,Art.steel)
+            if st.sku==sku_id then
+                set_text(player,'sku_detail',cfg.name .. '   /   ' .. tag .. '\n' .. (cfg.desc or ''))
+                set_text(player,'buy_sku.txt',(cfg.store_key or 0)>0 and '前往购买' or '暂未上架')
+                set_enabled(player,'buy_sku',(cfg.store_key or 0)>0)
+            end
+        end
+        set_text(player, 'page_mall.btn_sku_' .. sku_id .. '.txt', string.format('%s\n%s', (cfg.name:gsub(' & .*','')), tag))
     end
 end
 
@@ -494,6 +603,11 @@ function LobbyUI.bind_player(pdata)
     local st = get_state(pdata.player_id)
     if st.bound then
         return
+    end
+    if EditorIDs.ui.hide_survivor_template then
+        for _,name in ipairs({'技能列表','HUD','游戏时间','游戏分数','label_1','升级三选一'}) do
+            pcall(function() y3.ui.get_ui(player,'Main.' .. name):set_visible(false) end)
+        end
     end
     ensure_fallback_ui(player, st)
     st.bound = true
@@ -616,10 +730,18 @@ function LobbyUI.bind_player(pdata)
         LobbyUI.refresh_player(p)
     end)
 
+    if st.nodes then
+        bind_click(player,'buy_sku',function(p)
+            local cfg = PlatformStoreCfg.SKUS[st.sku]
+            if not State.started and cfg and (cfg.store_key or 0)>0 then
+                PlatformStore.request_buy(p,st.sku)
+            end
+        end)
+    end
     -- 6. Y3 官方商城按钮
     for _, sku_id in ipairs(PlatformStoreCfg.SKU_ORDER) do
         bind_click(player, 'page_mall.btn_sku_' .. sku_id, function(p)
-            PlatformStore.request_buy(p, sku_id)
+            if st.nodes then st.sku = sku_id else PlatformStore.request_buy(p, sku_id) end
             LobbyUI.refresh_player(p)
         end)
     end
@@ -628,9 +750,11 @@ end
 ---开局整备期：绑定事件、显示大厅面板并刷新全部玩家
 function LobbyUI.show_all()
     for _, pdata in y3.util.sortPairs(State.players) do
-        LobbyUI.bind_player(pdata)
-        set_visible(pdata.player, '', true)
-        LobbyUI.refresh_player(pdata)
+        if not pdata.left and not pdata.offline then
+            LobbyUI.bind_player(pdata)
+            set_visible(pdata.player, '', true)
+            LobbyUI.refresh_player(pdata)
+        end
     end
 end
 

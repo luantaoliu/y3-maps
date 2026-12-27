@@ -47,7 +47,8 @@ PACKAGED_START = """
 local M = Mock.install({ players = 2, physics = true })
 require('deadzone.scripts.main')
 M.start()
-M.advance(require('deadzone.configs.game_balance').lobby_seconds + 5)
+for pid = 1, 2 do M.chat('-ready', pid) end
+M.advance(5)
 assert(require('deadzone.scripts.core.state').started, '没有开局')
 for name in next, package.loaded do
     assert(not name:match('^scripts%.') and not name:match('^configs%.') and not name:match('^shared%.'), '绕过了安装目录：' .. name)
@@ -55,8 +56,15 @@ end
 """
 
 
-def runtime():
+def new_vm():
     lua = LuaRuntime(unpack_returned_tuples=True)
+    codec = REPO_ROOT / "libs/y3-lualib/tools/json.lua"
+    lua.globals().MockJson = lua.execute(codec.read_text(encoding="utf-8"))
+    return lua
+
+
+def runtime():
+    lua = new_vm()
     lua.globals().package.path = f"{MAP_ROOT.as_posix()}/?.lua;{REPO_ROOT.as_posix()}/?.lua"
     return lua
 
@@ -67,7 +75,7 @@ def run_packaged():
         tmp = Path(root) / "script"
         tmp.mkdir()
         count, _ = packager.install(tmp)
-        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua = new_vm()
         lua.globals().package.path = f"{Path(tmp).as_posix()}/?.lua"
         lua.globals().Mock = lua.execute((MAP_ROOT / "tools" / "y3_mock.lua").read_text(encoding="utf-8"))
         lua.execute(PACKAGED_START)
@@ -77,7 +85,7 @@ def run_packaged():
         # v1.4 没有地图覆盖、墙、地形和降级链。已有编号和 0 都必须保留。
         ids.write_text("return {units={survivor_hero=999, zombie_runner=0}}", encoding="utf-8")
         assert packager.install(tmp)[1]
-        upgraded = LuaRuntime(unpack_returned_tuples=True)
+        upgraded = new_vm()
         upgraded.globals().package.path = f"{tmp.as_posix()}/?.lua"
         upgraded.globals().Mock = upgraded.execute((MAP_ROOT / "tools/y3_mock.lua").read_text(encoding="utf-8"))
         upgraded.execute(PACKAGED_START)

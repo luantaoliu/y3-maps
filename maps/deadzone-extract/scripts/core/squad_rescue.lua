@@ -48,13 +48,7 @@ function SquadRescue.check_match_end()
             State.current_map_cfg.name, Seeds.label(), Seeds.terrain))
         Soundscape.reset()
         FxManager.stop_all_loops()
-        y3.ltimer.wait(4.0, function()
-            for _, pdata in y3.util.sortPairs(State.players) do
-                if pdata.player then
-                    y3.game.end_player_game(pdata.player, pdata.extracted and 'victory' or 'defeat', true)
-                end
-            end
-        end)
+        if SquadRescue.on_finished then SquadRescue.on_finished() end
     end
 end
 

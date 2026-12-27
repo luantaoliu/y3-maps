@@ -20,6 +20,7 @@ local City = {
     map_cfg = nil,
 }
 
+local scenery = {}
 local walls = {}       -- 单元格下标 -> 墙体可破坏物
 local BUILD_BATCH = 40 -- 每帧落地的墙段数，避免开局卡顿
 
@@ -27,7 +28,10 @@ local BUILD_BATCH = 40 -- 每帧落地的墙段数，避免开局卡顿
 ---@param seed integer
 function City.generate(map_cfg, seed)
     City.map_cfg = map_cfg
-    City.layout = Generator.generate(CityBlocks, seed)
+    City.layout = Generator.generate(CityBlocks, CityBlocks.editor_seed or seed)
+    if CityBlocks.editor_seed then
+        require(ROOT .. 'configs.coastal_ruins')(City.layout)
+    end
     local rules, hotspots, reactive = StreetProps.rules, {}, {}
     for _, entry in ipairs(map_cfg.props.pool) do
         if StreetProps.get(entry[1]).payload then
@@ -226,12 +230,26 @@ local function place_run(run)
     if run.cells == 1 and Generator.cell_at(layout, run.x, run.y) ~= run.kind then
         return
     end
-    local obj = Assets.create_prop(WALL_ASSET[run.kind], y3.point.create(run.x, run.y, 0), run.vertical and 90 or 0, run.cells)
+    if CityBlocks.editor_seed and run.kind == Generator.WALL then
+        -- 固定建筑和路障已经保存在 EntryMap，只补玩法碰撞。
+        for k = 0, run.cells - 1 do
+            local shift = (k * 2 - run.cells + 1) * layout.cell / 2
+            set_cell_collision(run.x + (run.vertical and 0 or shift),
+                run.y + (run.vertical and shift or 0), true)
+        end
+        return
+    end
+    local key = WALL_ASSET[run.kind]
+    local placeholder = not Assets.id('props', key)
+    local obj = not placeholder and Assets.create_prop(key, y3.point.create(run.x, run.y, 0), run.vertical and 90 or 0, run.cells)
     for k = 0, run.cells - 1 do
         local shift = (k * 2 - run.cells + 1) * layout.cell / 2
         local x = run.x + (run.vertical and 0 or shift)
         local y = run.y + (run.vertical and shift or 0)
         local _, index = Generator.cell_at(layout, x, y)
+        if placeholder then
+            obj = Assets.scene_model(key, x, y, run.vertical and 90 or 0)
+        end
         if obj then
             set_cell_collision(x, y, true)
             walls[index] = obj
@@ -243,25 +261,79 @@ end
 
 ---分帧搭建城市
 function City.build()
+    for _, model in ipairs(scenery) do model:remove() end
+    scenery = {}
+    local removed = {}
+    for _, wall in y3.util.sortPairs(walls) do
+        if not removed[wall] then
+            wall:remove()
+            removed[wall] = true
+        end
+    end
     walls = {}
+    local layout = City.layout
     local visible = {}
     for kind, key in y3.util.sortPairs(WALL_ASSET) do
-        visible[kind] = Assets.id('props', key) ~= nil
+        visible[kind] = Assets.id('props', key) ~= nil or Assets.has_scene_model(key) == true
     end
     for index, kind in ipairs(City.layout.cells) do
-        if visible[kind] == false then
+        if visible[kind] == false and not (CityBlocks.editor_seed and kind == Generator.WALL) then
             City.layout.cells[index] = Generator.OPEN
         end
     end
     local runs = Generator.wall_runs(City.layout)
+    -- 主路中心线每隔两格放一块铺片，路口只放一次。
+    local markers = {}
+    if not CityBlocks.editor_seed then
+        local pitch = CityBlocks.block_cells + CityBlocks.road_cells
+        local function mark(key, x, y, angle)
+            if Assets.has_scene_model(key) then
+                markers[#markers+1] = {key, layout.origin + x * layout.cell,
+                    layout.origin + y * layout.cell, angle}
+            end
+        end
+        for k = 0, CityBlocks.blocks do
+            local axis = k * pitch + CityBlocks.road_cells / 2
+            for j = 1, layout.width - 1, 2 do
+                mark('road', axis, j, 90)
+                if (j - 1) % pitch ~= 0 then mark('road', j, axis, 0) end
+            end
+            for b = 0, CityBlocks.blocks do
+                local corner = (k + b) % 2 == 0 and 'lamp' or 'tree'
+                mark(corner, axis - 0.75, b * pitch + 0.25, 0)
+            end
+            -- 路边停放的车辆只作装饰，避开十字路口。
+            if k > 0 and k < CityBlocks.blocks then
+                local slot = (layout.seed + 3 * k) % CityBlocks.blocks
+                mark('car', axis - 0.7, slot * pitch + 6, 90)
+                mark('car', ((slot + 2) % CityBlocks.blocks) * pitch + 6, axis + 0.7, 0)
+            end
+        end
+        -- 大型模型放到可玩街区之外，给室内搜刮保留视野。
+        local skyline = {'apartment', 'warehouse', 'house'}
+        for i = 0, CityBlocks.blocks - 1 do
+            local mid = i * pitch + CityBlocks.road_cells + CityBlocks.block_cells / 2
+            local edge = layout.width + 5
+            mark(skyline[(layout.seed + i) % #skyline + 1], mid, edge, 180)
+            mark(skyline[(layout.seed + i + 1) % #skyline + 1], -5, mid, 90)
+            mark(i % 2 == 0 and 'truck' or 'container', mid, -2.5, 0)
+            mark(i % 2 == 0 and 'container' or 'truck', layout.width + 2.5, mid, 90)
+        end
+    end
     local i = 1
     y3.ltimer.loop(0.05, function(timer)
+        if City.layout ~= layout then timer:remove() return end
         for _ = 1, BUILD_BATCH do
-            if not runs[i] then
+            if runs[i] then
+                place_run(runs[i])
+            elseif markers[i - #runs] then
+                local m = markers[i - #runs]
+                local model = Assets.scene_model(m[1], m[2], m[3], m[4])
+                if model then scenery[#scenery+1] = model end
+            else
                 timer:remove()
                 return
             end
-            place_run(runs[i])
             i = i + 1
         end
     end)

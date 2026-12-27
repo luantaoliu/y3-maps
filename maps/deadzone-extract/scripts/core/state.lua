@@ -16,7 +16,6 @@ local State = {
     started            = false,
     ended              = false,
     elapsed_sec        = 0,
-    lobby_left_sec     = 0,
     lobby_ready        = {},         -- { [pid] = true } 整备期准备就绪表
     phase              = 'day', -- 'day' | 'dusk' | 'night' | 'failed'
     human_count        = 1,
@@ -260,7 +259,7 @@ function State.fort_covering(point, field)
 end
 
 function State.ready(p)
-    return p and p.alive and not p.downed and not p.extracted and p.hero and p.hero:is_alive()
+    return p and not p.offline and not p.left and p.alive and not p.downed and not p.extracted and p.hero and p.hero:is_alive()
         and not State.ended
 end
 

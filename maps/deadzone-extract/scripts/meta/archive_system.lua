@@ -18,6 +18,7 @@ local State           = require(ROOT .. 'scripts.core.state')
 local HudBridge       = require(ROOT .. 'scripts.ui.hud_bridge')
 local PlatformStore   = require(ROOT .. 'scripts.meta.platform_store')
 
+local Store = require(ROOT .. 'scripts.meta.profile_store')
 local ArchiveSystem = {}
 
 local function default_profile()
@@ -71,11 +72,20 @@ end
 ---@return table
 function ArchiveSystem.load_profile(player)
     local slot = EditorIDs.save_slots.profile_table
-    local ok, data = pcall(y3.save_data.load_table_with_cover_enable, player, slot)
-    if ok and type(data) == 'table' and data.version then
-        return migrate(data)
+    local data, ok = Store.load(player, slot)
+    if not ok then HudBridge.notify(player, '档案读取异常，本局不覆盖原档。') end
+    local profile = ok and type(data) == 'table' and data.version and migrate(data) or default_profile()
+    -- Y3 新版本不支持整表覆盖，2~4 号整数槽独立记录战区进度。
+    profile.map_extracts = profile.map_extracts or {}
+    for id = 1, #MapsRoster.LIST do
+        local key = tostring(id)
+        local loaded, count = pcall(y3.save_data.load_integer, player, slot + id)
+        if loaded and type(count) == 'number' and count > (profile.map_extracts[key] or 0) then
+            profile.map_extracts[key] = count
+            profile.first_clears[key] = true
+        end
     end
-    return default_profile()
+    return profile
 end
 
 ---保存玩家局外档案
@@ -86,7 +96,9 @@ function ArchiveSystem.save_profile(player, profile)
         return
     end
     local slot = EditorIDs.save_slots.profile_table
-    pcall(y3.save_data.save_table, player, slot, profile)
+    local saved = Store.save(player, slot, profile)
+    if not saved then HudBridge.notify(player, '局外档案未保存，请检查 Y3 存档设置。') end
+    return saved
 end
 
 ---结算单个玩家（成功撤离 or 阵亡保底）
@@ -100,6 +112,8 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
     profile.raids_played = (profile.raids_played or 0) + 1
     profile.total_kills  = (profile.total_kills or 0) + (pdata.kills or 0)
 
+    local before = profile.cash or 0
+    local old_stash = #profile.stash_items
     local gain_cash = pdata.cash_earned or 0
 
     -- 1. 安全箱物品 100% 保底变现
@@ -146,6 +160,7 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
         end
     end
 
+    local city_win = extracted and State.game_mode_id ~= 'endless_hold'
     if extracted then
         if pdata.salvage then
             local m = profile.materials
@@ -153,20 +168,25 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
             HudBridge.notify(pdata.player, string.format('带回废铁%d / 元件%d / 抗生素%d', table.unpack(pdata.salvage)))
         end
         profile.raids_won = (profile.raids_won or 0) + 1
-        profile.map_extracts = profile.map_extracts or {}
-        local mk = tostring(State.current_map_id or 1)
-        profile.map_extracts[mk] = (profile.map_extracts[mk] or 0) + 1
+        if city_win then
+            profile.map_extracts = profile.map_extracts or {}
+            local mk = tostring(State.current_map_id or 1)
+            profile.map_extracts[mk] = (profile.map_extracts[mk] or 0) + 1
 
-        -- 检查是否刚刚解锁下一张战区地图
-        local next_map_id = (State.current_map_id or 1) + 1
-        if MapsRoster.LIST[next_map_id] then
-            local unlocked = MapsRoster.is_unlocked(profile, next_map_id)
-            if unlocked and profile.map_extracts[mk] == MapsRoster.LIST[next_map_id].unlock_rule.min_extracts then
-                HudBridge.notify(pdata.player, string.format(
-                    '|cFFFACC15【新战区解锁！】已解锁 %s！（%s）|r',
-                    MapsRoster.LIST[next_map_id].name, MapsRoster.LIST[next_map_id].unlocks_summary
-                ))
+            -- 检查是否刚刚解锁下一张战区地图
+            local next_map_id = (State.current_map_id or 1) + 1
+            if MapsRoster.LIST[next_map_id] then
+                local unlocked = MapsRoster.is_unlocked(profile, next_map_id)
+                if unlocked and profile.map_extracts[mk] == MapsRoster.LIST[next_map_id].unlock_rule.min_extracts then
+                    HudBridge.notify(pdata.player, string.format(
+                        '|cFFFACC15【新战区解锁！】已解锁 %s！（%s）|r',
+                        MapsRoster.LIST[next_map_id].name, MapsRoster.LIST[next_map_id].unlocks_summary
+                    ))
+                end
             end
+            local saved = pcall(y3.save_data.save_integer, pdata.player,
+                EditorIDs.save_slots.profile_table + State.current_map_id, profile.map_extracts[mk])
+            if not saved then HudBridge.notify(pdata.player, '撤离次数保存失败，请检查存档槽。') end
         end
 
         for _, item in ipairs(pdata.bag) do
@@ -219,7 +239,7 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
     if extracted then
         profile.best_single_loot = math.max(profile.best_single_loot or 0, gain_cash)
         local city_key = tostring(State.current_map_id)
-        if not profile.first_clears[city_key] then
+        if city_win and not profile.first_clears[city_key] then
             profile.first_clears[city_key] = true
             profile.cash = profile.cash + diff_cfg.first_clear_cash
             if diff_cfg.clear_title then
@@ -240,7 +260,10 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
             new_lv, new_title
         ))
     end
-    ArchiveSystem.save_profile(pdata.player, profile)
+    pdata.result = {
+        seconds = State.elapsed_sec, cash = profile.cash - before, exp = exp_gain,
+        items = #profile.stash_items - old_stash, saved = ArchiveSystem.save_profile(pdata.player, profile),
+    }
 
     if extracted then
         HudBridge.notify(pdata.player, string.format(

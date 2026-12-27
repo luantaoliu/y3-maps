@@ -8,8 +8,20 @@
 local ROOT = (...):match('^(.*)scripts%.') or ''
 local EditorIDs = require(ROOT .. 'configs.resolved_ids')
 
+local scene = require(ROOT .. 'configs.scene_models')
+
+local function has_scene_model(key)
+    return DeadzoneSceneModel and scene[key] and scene[key] > 0
+end
+
 local Assets = {
     map_id = 1,
+    has_scene_model = has_scene_model,
+    scene_model = function(key, x, y, angle)
+        if has_scene_model(key) then
+            return DeadzoneSceneModel(scene[key], y3.point.create(x, y, 0), angle)
+        end
+    end,
 }
 
 ---@param category string units | props | vfx | sfx | projectiles | models
@@ -28,6 +40,20 @@ function Assets.id(category, key)
         return value
     end
     return nil
+end
+
+-- 仅本机幸存者模板配置预放单位。其他工程默认走新建单位。
+function Assets.camp_hero(player, point)
+    local id = EditorIDs.camp_hero_id
+    if id and player:get_id() == 1 then
+        local u = y3.unit.get_by_id(id)
+        if u and u:is_alive() and u:get_key() == Assets.id('units','survivor_hero')
+            and u:get_owner_player():get_id() == player:get_id() then
+            u:set_point(point)
+            return u
+        end
+    end
+    return Assets.create_unit(player,'survivor_hero',point,0)
 end
 
 ---单位必须有实体才能参与战斗，所以沿降级链一直找到能用的
@@ -64,8 +90,10 @@ function Assets.create_unit(owner, key, point, facing)
         return nil
     end
     local model = Assets.id('models', key)
+    if not model and is_fallback then model = scene.interactions[key] end
     if model then
-        u:replace_model(model)
+        local ok = pcall(function() u:replace_model(model) end)
+        if not ok then log.warn('模型加载失败：' .. key) end
     elseif is_fallback then
         -- 借用别的单位时用体型区分，避免测试期分不清
         local scale = EditorIDs.fallback_scale[key]

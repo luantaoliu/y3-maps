@@ -296,4 +296,17 @@ CityBlocks.templates = {
     },
 }
 
+
+-- EntryMap 已放置固定街景。保留地标模板及局内随机物资。
+if rawget(_G, 'DeadzoneCoastalScene') then
+    CityBlocks.editor_seed = 20261227
+    local lots = {
+        {'Z.P...Z.', '.C....P.', '..####..', '..####..', '..####..', '..####..', '.P....C.', 'Z..P...Z'},
+        {'Z..P..Z.', '.C....P.', '..####..', '..####..', '..####..', '..####..', '.P....C.', 'Z...P..Z'},
+    }
+    for _, key in ipairs({'housing','shops','hospital','precinct','port','rail','lab'}) do
+        CityBlocks.templates[key] = lots
+    end
+end
+
 return CityBlocks

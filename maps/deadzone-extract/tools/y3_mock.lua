@@ -138,6 +138,8 @@ function Mock.install(opts)
         return v
     end
     function unit_meta:get_id() return self.id end
+    function unit_meta:get_key() return self.key end
+    function unit_meta:get_owner_player() return self.owner end
     function unit_meta:get_point() return self.pt end
     function unit_meta:set_point(p) assert(p.x) self.pt = p end
     function unit_meta:get_owner_player() return self.owner end
@@ -279,8 +281,38 @@ function Mock.install(opts)
         end }, 'y3.player'),
         camera = strict({ set_camera_follow_unit = function() end }, 'y3.camera'),
         point = strict({ create = M.point }, 'y3.point'),
-        unit = strict({ create_unit = function(...) return M.create_unit(...) end }, 'y3.unit'),
+        unit = strict({ get_by_id = function(id) return M.units[id] end,
+            create_unit = function(...) return M.create_unit(...) end }, 'y3.unit'),
         ui = strict({ get_ui = function(player, path)
+            if opts.dynamic_ui then
+                if path ~= 'Main' then error('missing: ' .. path) end
+                M.widgets = M.widgets or {}
+                local function widget(parent)
+                    local n = { parent = parent, pid = player:get_id() }
+                    function n:create_child(kind)
+                        local child = widget(self)
+                        child.kind = kind
+                        return child
+                    end
+                    function n:get_width() return 1920 end
+                    function n:get_height() return 1080 end
+                    function n:set_ui_size(w,h) self.w,self.h = w,h end
+                    function n:set_pos(x,y) self.x,self.y = x,y end
+                    function n:set_font_size(size) self.size = size end
+                    function n:set_text_color_hex(color) self.color = color end
+                    function n:set_image(id) self.image=id end
+                    function n:set_image_color_hex(color,alpha) self.color,self.alpha = color,alpha end
+                    function n:set_intercepts_operations(b) self.swallow = b end
+                    function n:set_text_alignment(h,v) self.align = h end
+                    function n:set_button_enable(b) self.enabled = b end
+                    function n:set_text(s) self.text = s end
+                    function n:set_visible(b) self.visible = b end
+                    function n:add_fast_event(_,cb) self.click = cb end
+                    M.widgets[#M.widgets + 1] = n
+                    return n
+                end
+                return widget()
+            end
             local key = player.get_id() .. ':' .. path
             return {
                 set_text = function(_, text)
@@ -332,7 +364,16 @@ function Mock.install(opts)
             end }
         end }, 'y3.destructible'),
         selector = strict({ create = selector }, 'y3.selector'),
+        json = MockJson,
+        proxy = { raw = function(t) return t end },
         save_data = strict({
+            load_table = function(player)
+                local id = player:get_id()
+                M.saves[id] = M.saves[id] or {}
+                return M.saves[id]
+            end,
+            load_integer = function(player, slot) return M.saves[player:get_id() .. ':' .. slot] or 0 end,
+            save_integer = function(player, slot, n) M.saves[player:get_id() .. ':' .. slot] = n end,
             load_table_with_cover_enable = function(player) return M.saves[player.get_id()] end,
             save_table = function(player, _, t) M.saves[player.get_id()] = t end,
         }, 'y3.save_data'),
@@ -340,7 +381,8 @@ function Mock.install(opts)
             current_game_run_time = function() return M.clock end,
             set_day_night_time = function(h) assert(h >= 0 and h <= 24) M.hour = h end,
             get_current_server_time = function() return { timestamp = 1766500000 } end,
-            end_player_game = function() end,
+            end_player_game = function() M.finished = true end,
+            restart_game = function() M.restarted = true end,
             event = function(_, name, key, fn)
                 local id = fn and name .. '#' .. tostring(key) or name
                 M.events[id] = M.events[id] or {}

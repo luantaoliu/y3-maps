@@ -9,8 +9,6 @@
 local ROOT = (...):match('^(.*)scripts%.') or ''
 local Balance             = require(ROOT .. 'configs.game_balance')
 local Fortifications      = require(ROOT .. 'configs.fortifications')
-local MapsRoster          = require(ROOT .. 'configs.maps_roster')
-local ModesAndPerks       = require(ROOT .. 'configs.modes_and_perks')
 local State               = require(ROOT .. 'scripts.core.state')
 local Seeds               = require(ROOT .. 'scripts.core.seeds')
 local Channel             = require(ROOT .. 'scripts.core.channel')
@@ -45,28 +43,12 @@ local LIST = {}
 -- 开局设置（队长）
 -- ============================================================================
 
-LIST.map = { phase = 'setup', run = function(_, arg)
-    local id = math.tointeger(tonumber(arg))
-    local cfg = id and MapsRoster.LIST[id]
-    if not cfg then
-        return
-    end
-    for _, ally in ipairs(State.get_active_players()) do
-        if not Balance.debug_commands and not MapsRoster.is_unlocked(ally.profile, id) then
-            HudBridge.broadcast(ally.player:get_name() .. ' 尚未解锁该城市。')
-            return
-        end
-    end
-    State.current_map_id = id
-    HudBridge.broadcast(string.format('预选 %s · %s', cfg.name, cfg.difficulty.name))
+LIST.map = { phase = 'setup', run = function(p, arg)
+    Commands.on_select_map(p, math.tointeger(tonumber(arg)))
 end }
 
-LIST.mode = { phase = 'setup', run = function(_, arg)
-    local mcfg = ModesAndPerks.MODES[arg]
-    if mcfg then
-        State.game_mode_id, State.game_mode_cfg = arg, mcfg
-        HudBridge.broadcast(string.format('|cFF38BDF8【模式】%s（%s）%s|r', mcfg.name, mcfg.duration_hint, mcfg.desc))
-    end
+LIST.mode = { phase = 'setup', run = function(p, arg)
+    Commands.on_select_mode(p, arg)
 end }
 
 LIST.endless_site = { phase = 'setup', run = function(_, arg)

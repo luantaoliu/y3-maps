@@ -51,28 +51,39 @@ local Expedition          = require(ROOT .. 'scripts.core.expedition')
 local Hotkeys             = require(ROOT .. 'scripts.input.hotkeys')
 local Commands            = require(ROOT .. 'scripts.input.commands')
 
+local Session = require(ROOT .. 'scripts.core.session')
+local RaidUI = require(ROOT .. 'scripts.ui.raid_ui')
 local Main = {}
 
 local SQUAD_GAP = 140
-local lobby_timer = nil
 local lobby_tick = nil
 
 local function stop_lobby_timers()
-    if lobby_timer then lobby_timer:remove() lobby_timer = nil end
     if lobby_tick then lobby_tick:remove() lobby_tick = nil end
+end
+
+local function squad_can_enter(map_id)
+    for _, ally in ipairs(State.get_active_players()) do
+        local ok, reason = MapsRoster.is_unlocked(ally.profile, map_id)
+        if not Balance.debug_commands and not ok then
+            HudBridge.broadcast(ally.player:get_name() .. ' 尚未解锁该城市。' .. reason)
+            return false
+        end
+    end
+    return true
 end
 
 local function select_map(pdata, map_id)
     if State.started or pdata.player_id ~= State.leader then return false end
     local cfg = map_id and MapsRoster.LIST[map_id]
-    if not cfg then return false end
-    for _, ally in ipairs(State.get_active_players()) do
-        if not Balance.debug_commands and not MapsRoster.is_unlocked(ally.profile, map_id) then
-            HudBridge.broadcast(ally.player:get_name() .. ' 尚未解锁该城市。')
-            return false
-        end
+    if not cfg or not squad_can_enter(map_id) then return false end
+    if State.game_mode_id == 'endless_hold' and map_id ~= 1 then
+        HudBridge.broadcast('无尽模式固定在滨海都会，请先切换模式。')
+        return false
     end
+    if State.current_map_id ~= map_id then State.lobby_ready = {} end
     State.current_map_id = map_id
+    LobbyUI.refresh_all()
     HudBridge.broadcast(string.format('预选 %s · %s', cfg.name, cfg.difficulty.name))
     return true
 end
@@ -81,13 +92,22 @@ local function select_mode(pdata, mode_id)
     if State.started or pdata.player_id ~= State.leader then return false end
     local mcfg = ModesAndPerks.MODES[mode_id]
     if not mcfg then return false end
+    if State.game_mode_id ~= mode_id then State.lobby_ready = {} end
+    if mode_id == 'endless_hold' then State.current_map_id = 1 end
     State.game_mode_id, State.game_mode_cfg = mode_id, mcfg
+    LobbyUI.refresh_all()
     HudBridge.broadcast(string.format('|cFF38BDF8【模式】%s（%s）%s|r', mcfg.name, mcfg.duration_hint, mcfg.desc))
     return true
 end
 
 function Main.toggle_ready(pdata)
-    if State.started or not pdata then return end
+    if State.started or not pdata or pdata.left or pdata.offline then return end
+    for _, ally in y3.util.sortPairs(State.players) do
+        if ally.offline and not ally.left then
+            HudBridge.notify(pdata.player, '等待掉线队员重连，最多保留席位 60 秒。')
+            return
+        end
+    end
     local pid = pdata.player_id
     State.lobby_ready[pid] = not State.lobby_ready[pid]
     local active = State.get_active_players()
@@ -101,6 +121,11 @@ function Main.toggle_ready(pdata)
         HudBridge.display_name(pdata), State.lobby_ready[pid] and '已准备就绪' or '取消了准备', ready, #active))
     LobbyUI.refresh_all()
     if #active > 0 and ready >= #active then
+        if not squad_can_enter(State.current_map_id) then
+            State.lobby_ready = {}
+            LobbyUI.refresh_all()
+            return
+        end
         HudBridge.broadcast('|cFF4ADE80全员准备就绪，立即出征！|r')
         Main.depart()
     end
@@ -145,11 +170,14 @@ local function wire_callbacks()
     Tuning.owns_module = function(pdata, module_id)
         return pdata.owned_modules ~= nil and pdata.owned_modules[module_id] == true
     end
+    Commands.on_select_map = select_map
+    Commands.on_select_mode = select_mode
     Commands.on_toggle_ready       = Main.toggle_ready
     LobbyUI.on_toggle_ready        = Main.toggle_ready
     LobbyUI.on_select_map          = select_map
     LobbyUI.on_select_mode         = select_mode
     PlatformStore.on_store_updated = function(pdata)
+        ArchiveSystem.save_profile(pdata.player, pdata.profile)
         LobbyUI.refresh_player(pdata)
     end
 end
@@ -179,7 +207,7 @@ local function spawn_squad()
     local humans = State.get_human_players()
     State.human_count = math.max(1, #humans)
     for idx, player in ipairs(humans) do
-        local hero = Assets.create_unit(player, 'survivor_hero', y3.point.create((idx - 1) * SQUAD_GAP, 0, 0), 0)
+        local hero = Assets.camp_hero(player, y3.point.create((idx - 1) * SQUAD_GAP, 0, 0))
         if hero then
             hero:set_attr('最大生命', Balance.PLAYER.base_max_hp)
             hero:set_hp(Balance.PLAYER.base_max_hp)
@@ -316,12 +344,13 @@ end
 function Main.depart()
     if State.started then return end
     stop_lobby_timers()
-    State.lobby_left_sec = 0
     LobbyUI.hide_all()
     local endless = State.game_mode_id == 'endless_hold'
     Main.build_world(endless and 1 or State.current_map_id)
     deploy_squad()
     State.started = true
+    RaidUI.start()
+    HudBridge.on_refresh = RaidUI.refresh
     start_common()
     if endless then
         EndlessMode.start()
@@ -333,25 +362,22 @@ end
 y3.game:event('游戏-初始化', function()
     log.info('[Deadzone Extract] 正在初始化...')
     State.lobby_ready = {}
-    State.lobby_left_sec = Balance.lobby_seconds
     wire_callbacks()
+    Session.register()
     Hotkeys.register()
     Commands.register()
     spawn_squad()
     PlatformStore.start()
     LobbyUI.show_all()
-    HudBridge.broadcast(string.format('整备 %d 秒（全员 -ready 或点准备立即出发）· 队长 P%d 可选 -map 1~3 / -mode standard|blitz|endless_hold',
-        Balance.lobby_seconds, State.leader or 1))
+    HudBridge.broadcast('队长选择战区和模式，全员点准备或输入 -ready 后出发。没有时间限制。')
     HudBridge.broadcast('输入 -lobby 看局外成长，-base 看基地，-stash 看仓库，-mall 看商城，-help 看按键。')
     lobby_tick = y3.ltimer.loop(1.0, function()
         if State.started then
             stop_lobby_timers()
             return
         end
-        State.lobby_left_sec = math.max(0, (State.lobby_left_sec or 0) - 1)
         LobbyUI.refresh_all()
     end)
-    lobby_timer = y3.ltimer.wait(Balance.lobby_seconds, Main.depart)
 end)
 
 return Main

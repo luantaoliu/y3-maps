@@ -16,6 +16,7 @@ local FxManager          = require(ROOT .. 'scripts.core.fx_manager')
 local Seeds              = require(ROOT .. 'scripts.core.seeds')
 
 local HudBridge = {}
+local snapshots = {}
 
 ---获取带荣誉称号前缀的玩家显示名（如 【鎏金指挥官】玩家名）
 ---@param pdata table
@@ -81,6 +82,8 @@ local function try_set_ui_text(player, ui_path, text)
     if not ui_path or ui_path == '' then
         return
     end
+    local fields = snapshots[player]
+    if fields then fields[ui_path] = text end
     local ok, ui = pcall(y3.ui.get_ui, player, ui_path)
     if ok and ui then
         pcall(function()
@@ -127,6 +130,8 @@ function HudBridge.refresh_player_hud(pdata)
         return
     end
     local player = pdata.player
+    if pdata.left or State.ended then return end
+    snapshots[player] = {}
     local now = y3.game.current_game_run_time()
 
     -- 1. 时间与阶段
@@ -225,6 +230,13 @@ function HudBridge.refresh_player_hud(pdata)
     -- 7. 城市种子与身边隐患
     try_set_ui_text(player, EditorIDs.ui.txt_seed, Seeds.label())
     try_set_ui_text(player, EditorIDs.ui.txt_hazard, pdata.hazard_text or '')
+    if HudBridge.on_refresh then
+        local ok, err = pcall(HudBridge.on_refresh, pdata, snapshots[player])
+        if not ok and not pdata.hud_warned then
+            pdata.hud_warned = true
+            log.warn('战斗栏刷新异常：' .. tostring(err))
+        end
+    end
 end
 
 return HudBridge

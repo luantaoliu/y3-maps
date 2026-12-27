@@ -51,7 +51,8 @@ local function raid(opts)
     if opts.camp then
         opts.camp(M, State)
     end
-    M.advance(require('configs.game_balance').lobby_seconds + 0.01)
+    for pid = 1, (opts.players or 1) do M.chat('-ready', pid) end
+    M.advance(0.01)
     assert(State.started, '没有按时出发')
     return M, State
 end
@@ -976,6 +977,201 @@ CASES['无尽模式波次与补给'] = function()
     M.chat('-extract_now')
     M.advance(2)
     assert(State.ended and p.extracted, '第五波后无法撤离')
+end
+
+CASES['大厅等待、组队门槛和改图重新准备'] = function()
+    local M = Mock.install({players = 2})
+    require('scripts.main')
+    local State = require('scripts.core.state')
+    M.start()
+    M.advance(90)
+    assert(not State.started and M.ui_visible['1:deadzone_lobby'])
+    local p, q = State.players[1], State.players[2]
+    p.profile.map_extracts['1'] = 2
+    q.profile.map_extracts['1'] = 1
+    M.chat('-map 2')
+    assert(State.current_map_id == 1)
+    M.click_ui('deadzone_lobby.page_deploy.btn_map_2', 1)
+    assert(State.current_map_id == 1)
+    q.profile.map_extracts['1'] = 2
+    M.chat('-ready', 2)
+    M.click_ui('deadzone_lobby.page_deploy.btn_map_2', 1)
+    assert(State.current_map_id == 2 and not State.lobby_ready[2])
+    M.chat('-ready', 1)
+    M.chat('-mode blitz')
+    assert(not State.lobby_ready[1])
+    M.chat('-ready', 2)
+    M.chat('-ready', 1)
+    assert(State.started and State.current_map_id == 2)
+end
+
+CASES['个人首通和独立撤离存档'] = function()
+    local M, State = raid({players = 2})
+    local archive = require('scripts.meta.archive_system')
+    local maps = require('configs.maps_roster')
+    for _, p in ipairs(State.get_active_players()) do
+        p.profile.map_extracts = {}
+        p.profile.first_clears = {}
+        archive.settle_player(p, p.player_id == 1, 1)
+    end
+    assert(M.saves['1:2'] == 1 and not M.saves['2:2'])
+    M.saves[1] = nil
+    local restored = archive.load_profile(State.players[1].player)
+    assert(restored.first_clears['1'] and restored.map_extracts['1'] == 1)
+    assert(not maps.is_unlocked(restored, 2))
+    M.saves['1:2'] = 2
+    assert(maps.is_unlocked(archive.load_profile(State.players[1].player), 2))
+end
+
+CASES['无尽撤离不计城市首通'] = function()
+    local M, State = raid({mode = 'endless_hold'})
+    local p = State.players[1]
+    p.profile.map_extracts, p.profile.first_clears = {}, {}
+    require('scripts.meta.archive_system').settle_player(p, true, 1)
+    assert(not p.profile.first_clears['1'] and not M.saves['1:2'] and not p.profile.map_extracts['1'])
+end
+
+CASES['模板复用预放英雄且不重复创建'] = function()
+    local M = Mock.install({players=1})
+    local ids = require('configs.resolved_ids')
+    local u = M.create_unit(M.players[1],ids.units.survivor_hero,M.point(0,0),0)
+    ids.camp_hero_id=u.id
+    require('scripts.main')
+    M.start()
+    assert(require('scripts.core.state').players[1].hero==u)
+end
+
+CASES['动态大厅进入战斗、显示个人结算并返回营地'] = function()
+    local M = Mock.install({players=1,dynamic_ui=true})
+    require('scripts.main')
+    local S = require('scripts.core.state')
+    M.start()
+    local function find(text)
+        for _,w in ipairs(M.widgets) do
+            if w.text == text then return w end
+        end
+        for _,w in ipairs(M.widgets) do
+            if w.text and w.text:find(text,1,true) then return w end
+        end
+        error('界面没有 ' .. text)
+    end
+    M.advance(65)
+    assert(not S.started and next(S.zombies) == nil, '营地阶段不应产生感染者')
+    local art = require('configs.camp_art')
+    local images = {}
+    for _,w in ipairs(M.widgets) do
+        if w.image then images[w.image]=true end
+    end
+    for name,id in pairs(art) do assert(images[id], '缺少大厅贴图 ' .. name) end
+    find('角色背包').parent.click()
+    assert(find('阵地工兵').parent.click)
+    find('官方商城').parent.click()
+    find('工事快装弹箱').parent.click()
+    assert(find('工事快装弹箱   /').parent.visible)
+    assert(find('暂未上架').parent.enabled == false)
+    find('出征选图').parent.click()
+    assert(find('准备出发').color == '14212B')
+    assert(find('滨海都会').swallow == false)
+    assert(find('图1 撤离 0/2').parent.click)
+    local ready = find('准备出发').parent
+    assert(ready.kind == '按钮')
+    for _, node in ipairs(M.widgets) do
+        if node.kind == '按钮' then
+            local painted = false
+            for _, child in ipairs(M.widgets) do
+                if child.parent == node and child.kind == '图片' and child.alpha == 100 and child.swallow == false then
+                    painted = true
+                    break
+                end
+            end
+            assert(painted,'原生按钮缺少不拦截点击的底色')
+        end
+    end
+    ready.click()
+    assert(S.started)
+    M.advance(2)
+    find('生命 ')
+    find('M 路线')
+    local p = S.players[1]
+    p.extracted = true
+    require('scripts.meta.archive_system').settle_player(p,true,1)
+    require('scripts.core.squad_rescue').check_match_end()
+    assert(find('撤离成功').parent.visible)
+    find('档案已写入')
+    M.advance(6)
+    assert(not M.finished and not M.restarted)
+    find('返回营地').parent.click()
+    M.advance(1)
+    assert(M.restarted)
+end
+
+CASES['档案深层仓库回读与备用副本'] = function()
+    local M = Mock.install({players=1})
+    require('scripts.main')
+    M.start()
+    local archive = require('scripts.meta.archive_system')
+    local p = require('scripts.core.state').players[1]
+    local a = p.profile
+    a.cash, a.talents.mobility, a.title_tag = 8888, 2, '幸存者'
+    a.stash_items = {}
+    for i=1,60 do
+        a.stash_items[i]={kind='weapon',id='m4a1',attachments={scope='red',barrel='long'}}
+    end
+    assert(archive.save_profile(p.player,a))
+    a.cash = 7777
+    assert(archive.save_profile(p.player,a))
+    local restored = archive.load_profile(p.player)
+    assert(restored.cash==7777 and restored.title_tag=='幸存者')
+    assert(restored.stash_items[60].attachments.scope=='red' and restored.talents.mobility==2)
+    local t = M.saves[1]
+    t[t.dz_current .. '1'] = 'invalid'
+    assert(archive.load_profile(p.player).cash==8888)
+    t[t.dz_current .. '1'] = 'invalid'
+    archive.load_profile(p.player)
+    assert(not archive.save_profile(p.player,a))
+end
+
+CASES['掉线换队长、重连及离队'] = function()
+    local M = Mock.install({players=2})
+    require('scripts.main')
+    local S = require('scripts.core.state')
+    M.start()
+    local d = {player=M.players[1]}
+    M.fire('玩家-掉线',d)
+    assert(S.leader==2)
+    M.chat('-ready',2)
+    assert(not S.started)
+    M.fire('玩家-重连',d)
+    M.advance(61)
+    assert(not S.players[1].left and S.human_count==2)
+    M.fire('玩家-离开游戏',d)
+    M.chat('-ready',2)
+    assert(S.started and S.human_count==1)
+end
+
+CASES['战斗掉线超时及结算投票'] = function()
+    local M,S=raid({players=2})
+    local p=S.players[1]
+    M.fire('玩家-掉线',{player=p.player})
+    M.advance(61)
+    assert(p.left and p.settled and not p.extracted)
+    M.fire('玩家-离开游戏',{player=M.players[2]})
+    assert(S.ended and not M.restarted)
+end
+
+CASES['全队结算后等待确认和退出'] = function()
+    local M,S=raid({players=2})
+    for _,p in ipairs(S.get_active_players()) do
+        p.alive=false
+        require('scripts.meta.archive_system').settle_player(p,false,1)
+    end
+    require('scripts.core.squad_rescue').check_match_end()
+    M.chat('-camp',1)
+    M.advance(6)
+    assert(not M.restarted)
+    M.chat('-exit',2)
+    M.advance(1)
+    assert(M.finished and M.restarted)
 end
 
 CASES['旧存档升级'] = function()
