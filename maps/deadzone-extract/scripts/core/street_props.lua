@@ -66,6 +66,7 @@ local function spawn(index, slot_data)
         partner_of = slot_data.partner_of,
     }
     prop.visual = Assets.create_prop(cfg.unit_key, prop.point, slot_data.angle or 0)
+        or Assets.scene_model(cfg.unit_key, slot_data.x, slot_data.y, slot_data.angle or 0)
     prop.entity = State.world:add({
         team = 'prop', label = cfg.name, prop = prop, anchored = true,
         x = slot_data.x, y = slot_data.y,
@@ -113,6 +114,19 @@ function EFFECTS.disarm(prop)
     if prop.ringing then
         stop_alarm(prop)
     end
+end
+
+---@return string?
+function StreetProps.prompt(pdata)
+    local here = pdata.hero:get_point()
+    local best, best_dist
+    State.world:each_entity(here:get_x(), here:get_y(), INTERACT_REACH, function(e, d)
+        local prop = e.prop
+        if prop and prop.cfg.interact and not prop.disarmed and (not best or d < best_dist) then
+            best, best_dist = prop, d
+        end
+    end)
+    return best and 'F ' .. best.cfg.interact.label:gsub('^正在', '') or nil
 end
 
 ---F 键：对最近的可交互物件动手

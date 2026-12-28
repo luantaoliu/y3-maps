@@ -11,6 +11,7 @@ local ROOT = (...):match('^(.*)scripts%.') or ''
 local GameBalance = require(ROOT .. 'configs.game_balance')
 local State       = require(ROOT .. 'scripts.core.state')
 local Assets      = require(ROOT .. 'scripts.core.assets')
+local FxLights    = require(ROOT .. 'scripts.core.fx_lights')
 
 local FxManager = {}
 
@@ -126,14 +127,13 @@ function FxManager.stop_all_loops()
     end
 end
 
----创建粒子特效
+---创建特效：粒子加一层代码灯光，两层可以分别开关（见 configs/asset_sources.lua）
 ---@param vfx_name string?
 ---@param target Point|Unit
 ---@param opts table? { angle, scale, time, height, minor, socket }  socket 为 configs/editor_ids.lua 中 sockets 的语义键
----@return Particle?
+---@return { remove: fun(self) }? 粒子、灯光或两者的句柄
 function FxManager.spawn_vfx(vfx_name, target, opts)
-    local vfx_id = Assets.id('vfx', vfx_name)
-    if not vfx_id or not target then
+    if not vfx_name or not target then
         return nil
     end
     opts = opts or {}
@@ -149,6 +149,11 @@ function FxManager.spawn_vfx(vfx_name, target, opts)
         minor_vfx_used = minor_vfx_used + 1
     end
 
+    local light = FxLights.spawn(vfx_name, target, opts)
+    local vfx_id = Assets.id('vfx', vfx_name)
+    if not vfx_id then
+        return light
+    end
     local socket = opts.socket and Assets.socket(opts.socket)
     local height = opts.height
     if socket and not socket.socket and target.type == 'unit' then
@@ -158,7 +163,7 @@ function FxManager.spawn_vfx(vfx_name, target, opts)
         target = y3.point.create(p:get_x() + math.cos(rad) * socket.forward, p:get_y() + math.sin(rad) * socket.forward, 0)
         height = height or socket.height
     end
-    return y3.particle.create({
+    local particle = y3.particle.create({
         type   = vfx_id,
         target = target,
         angle  = opts.angle or 0,
@@ -167,6 +172,13 @@ function FxManager.spawn_vfx(vfx_name, target, opts)
         height = height,
         socket = socket and socket.socket or nil,
     })
+    if not light or not particle then
+        return particle or light
+    end
+    return { remove = function()
+        light:remove()
+        particle:remove()
+    end }
 end
 
 return FxManager

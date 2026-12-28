@@ -16,10 +16,13 @@ local ModesAndPerks   = require(ROOT .. 'configs.modes_and_perks')
 local HudBridge       = require(ROOT .. 'scripts.ui.hud_bridge')
 local ArchiveSystem   = require(ROOT .. 'scripts.meta.archive_system')
 local PlatformStore   = require(ROOT .. 'scripts.meta.platform_store')
+local Missions        = require(ROOT .. 'scripts.meta.missions')
 local StashAndLoadout = require(ROOT .. 'scripts.meta.stash_and_loadout')
 local WeaponSystem    = require(ROOT .. 'scripts.core.weapon_system')
 
 local LobbyMeta = {}
+
+LobbyMeta.on_character_changed = nil -- 由 main.lua 注入
 
 ---获取玩家首页商城折扣（地图等级 Lv.5 永久享 9 折！）
 ---@param prof table
@@ -66,6 +69,9 @@ function LobbyMeta.apply_meta_bonuses_to_hero(pdata)
             pdata.meta_hp = extra_hp
         end
         WeaponSystem.refresh_speed(pdata)
+        if LobbyMeta.on_character_changed then
+            LobbyMeta.on_character_changed(pdata)
+        end
     end
     StashAndLoadout.recalc_bag_limit(pdata)
 end
@@ -122,7 +128,7 @@ function LobbyMeta.unlock_character(pdata, char_id)
     return true
 end
 
----购买并装备 5 档战术大背包（-buy_bag <id>）
+---购买或换上一款背包（-buy_bag <id>）
 ---@param pdata table
 ---@param bag_id string
 function LobbyMeta.buy_backpack(pdata, bag_id)
@@ -132,21 +138,77 @@ function LobbyMeta.buy_backpack(pdata, bag_id)
         HudBridge.notify(pdata.player, '未知背包 ID（assault_pack/engineer_ruck/specops_modular/juggernaut_haul）')
         return false
     end
-    local cost = math.floor(bcfg.price * get_discount(prof))
-    if (prof.cash or 0) < cost then
-        HudBridge.notify(pdata.player, string.format('购买 %s 需要 $%d（当前 $%d）。', bcfg.name, cost, prof.cash or 0))
+    local owned = prof.owned_backpacks[bag_id]
+    local previous = prof.equipped_backpack
+    prof.equipped_backpack = bcfg.id
+    local new_limit = StashAndLoadout.recalc_bag_limit(pdata)
+    if #pdata.bag > new_limit then
+        prof.equipped_backpack = previous
+        StashAndLoadout.recalc_bag_limit(pdata)
+        HudBridge.notify(pdata.player, string.format('%s只有 %d 格，装不下现在带的 %d 件，先放回一些。', bcfg.name, new_limit, #pdata.bag))
+        return false
+    end
+    local cost = owned and 0 or math.floor(bcfg.price * get_discount(prof))
+    if prof.cash < cost then
+        prof.equipped_backpack = previous
+        StashAndLoadout.recalc_bag_limit(pdata)
+        HudBridge.notify(pdata.player, string.format('购买 %s 需要 $%d（当前 $%d）。', bcfg.name, cost, prof.cash))
         return false
     end
     prof.cash = prof.cash - cost
-    prof.equipped_backpack = bcfg.id
-    local new_limit = StashAndLoadout.recalc_bag_limit(pdata)
+    prof.owned_backpacks[bag_id] = true
     ArchiveSystem.save_profile(pdata.player, prof)
     HudBridge.play_sfx_2d('ui_purchase', pdata.player)
     HudBridge.notify(pdata.player, string.format(
-        '|cFF4ADE80已换装 %s！当前背包总容量扩至 %d 格（可以带整套炮台与防爆墙出征了）！|r',
+        '|cFF4ADE80已换上 %s，背包共 %d 格。买过的背包可以随时换回来。|r',
         Rarity.format(bcfg.rarity, bcfg.name), new_limit
     ))
     return true
+end
+
+---领取一条已完成的每日任务或成就（-claim <id>，不写编号则全部领取）
+---@param pdata table
+---@param id string?
+---@return integer claimed
+function LobbyMeta.claim_mission(pdata, id)
+    local prof, ids, count = pdata.profile, {}, 0
+    if id and id ~= '' then
+        ids[1] = id
+    else
+        for _, m in ipairs(Missions.daily(prof)) do ids[#ids + 1] = m.cfg.id end
+        for _, a in ipairs(Missions.achievements(prof)) do ids[#ids + 1] = a.cfg.id end
+    end
+    local before = prof.map_exp
+    local cash, exp = 0, 0
+    for _, key in ipairs(ids) do
+        local reward = Missions.claim(prof, key)
+        while reward do
+            count, cash, exp = count + 1, cash + reward.cash, exp + reward.exp
+            reward = Missions.claim(prof, key)
+        end
+    end
+    if count == 0 then
+        HudBridge.notify(pdata.player, '没有可以领取的奖励。')
+        return 0
+    end
+    PlatformStore.sync_battlepass(pdata, before)
+    ArchiveSystem.save_profile(pdata.player, prof)
+    HudBridge.play_sfx_2d('ui_purchase', pdata.player)
+    HudBridge.notify(pdata.player, string.format('|cFF4ADE80领取 %d 项奖励：+$%d，经验 +%d|r', count, cash, exp))
+    return count
+end
+
+---在聊天栏列出每日任务与成就（-missions）
+function LobbyMeta.print_missions(pdata)
+    for _, m in ipairs(Missions.daily(pdata.profile)) do
+        HudBridge.notify(pdata.player, string.format('[今日] %s  %d/%d  %s', m.cfg.name, m.have, m.cfg.need,
+            m.claimed and '已领取' or m.done and '可领取' or ''))
+    end
+    for _, a in ipairs(Missions.achievements(pdata.profile)) do
+        HudBridge.notify(pdata.player, string.format('[成就] %s  %s', a.cfg.name,
+            a.finished and '全部完成' or string.format('%d/%d%s', a.have, a.tier.need, a.done and '  可领取' or '')))
+    end
+    HudBridge.notify(pdata.player, '输入 -claim 一次领完。')
 end
 
 ---永久解锁军械库蓝图并立即发一把试射（-unlock_gun <weapon_id>）

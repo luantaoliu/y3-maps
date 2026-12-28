@@ -9,6 +9,7 @@ local ROOT = (...):match('^(.*)scripts%.') or ''
 local CityBlocks    = require(ROOT .. 'configs.city_blocks')
 local StreetProps   = require(ROOT .. 'configs.street_props')
 local MapZones      = require(ROOT .. 'configs.map_zones')
+local MapsRoster    = require(ROOT .. 'configs.maps_roster')
 local EditorIDs     = require(ROOT .. 'configs.resolved_ids')
 local Prng          = require(ROOT .. 'shared.scripts.world.prng')
 local Generator     = require(ROOT .. 'shared.scripts.world.city_generator')
@@ -18,7 +19,15 @@ local City = {
     layout  = nil,
     props   = {},
     map_cfg = nil,
+    baked   = nil,   -- 场景已经摆进编辑器时 = { map, seed }，城市固定成那一座
 }
+
+---编辑器里已经摆好的城市。由 tools/y3_import.py 导入场景后写进工程，没有这个文件就每局现盖。
+---@return table?
+local function baked_city()
+    local ok, cfg = pcall(require, ROOT .. 'configs.baked_city')
+    return ok and type(cfg) == 'table' and cfg.seed and cfg or nil
+end
 
 local scenery = {}
 local walls = {}       -- 单元格下标 -> 墙体可破坏物
@@ -28,10 +37,10 @@ local BUILD_BATCH = 40 -- 每帧落地的墙段数，避免开局卡顿
 ---@param seed integer
 function City.generate(map_cfg, seed)
     City.map_cfg = map_cfg
-    City.layout = Generator.generate(CityBlocks, CityBlocks.editor_seed or seed)
-    if CityBlocks.editor_seed then
-        require(ROOT .. 'configs.coastal_ruins')(City.layout)
-    end
+    City.baked = baked_city()
+    local styles = City.baked and MapsRoster.get(City.baked.map).skeletons or map_cfg.skeletons
+    City.layout = Generator.generate(CityBlocks, City.baked and City.baked.seed or seed, styles)
+    City.steps = nil
     local rules, hotspots, reactive = StreetProps.rules, {}, {}
     for _, entry in ipairs(map_cfg.props.pool) do
         if StreetProps.get(entry[1]).payload then
@@ -64,27 +73,60 @@ function City.landmark_point(key)
     return y3.point.create(lm.x, lm.y, 0)
 end
 
----@return table block
-function City.block_at(x, y)
+---该点所在片区。越界按最近的格子算
+---@return string district
+function City.district_at(x, y)
     local layout = City.layout
-    local pitch = (CityBlocks.block_cells + CityBlocks.road_cells) * layout.cell
-    local edge = layout.origin + CityBlocks.road_cells * layout.cell // 2
-    local n = CityBlocks.blocks
-    local bx = math.max(0, math.min(n - 1, math.floor((x - edge) / pitch)))
-    local by = math.max(0, math.min(n - 1, math.floor((y - edge) / pitch)))
-    return layout.blocks[by * n + bx + 1]
+    local ix = math.max(0, math.min(layout.width - 1, math.floor((x - layout.origin) / layout.cell)))
+    local iy = math.max(0, math.min(layout.width - 1, math.floor((y - layout.origin) / layout.cell)))
+    return layout.zone[iy * layout.width + ix + 1]
 end
 
 ---该点的风险层：green / yellow / red
 function City.zone_at(x, y)
-    return City.map_cfg.risk[City.block_at(x, y).district]
+    return City.map_cfg.risk[City.district_at(x, y)]
 end
 
 function City.district_name(x, y)
-    return CityBlocks.districts[City.block_at(x, y).district].name
+    return CityBlocks.districts[City.district_at(x, y)].name
 end
 
----方位文字。Y3 坐标系里 Y 越小越靠北。
+---格子中心
+---@param index integer
+---@return number x, number y
+function City.cell_center(index)
+    local layout = City.layout
+    return layout.origin + (index - 1) % layout.width * layout.cell + layout.cell // 2,
+        layout.origin + (index - 1) // layout.width * layout.cell + layout.cell // 2
+end
+
+---@return integer? index 越界返回 nil
+function City.index_at(x, y)
+    local _, index = Generator.cell_at(City.layout, x, y)
+    return index
+end
+
+---这一格是不是还封着（封堵门、闸门、关上的安全屋门）
+function City.is_sealed(index)
+    return City.layout.cells[index] == Generator.SEALED
+end
+
+---从出生点走到该点要几格；导演用它判断哪里算「前面」，哪里算「身后」。到不了返回 nil
+---@return integer?
+function City.steps_from_start(x, y)
+    if not City.steps then
+        local lm = City.layout.landmarks.squad_spawn
+        City.steps = Generator.distances(City.layout, lm.x, lm.y)
+    end
+    local _, index = Generator.cell_at(City.layout, x, y)
+    return index and City.steps[index]
+end
+
+-- 哪边算北（画面上方）：-1 = Y 越小越靠北，1 = Y 越大越靠北。
+-- 方位文字和战术地图都看它；进编辑器后若发现上下相反，改这一处就行。
+City.NORTH = -1
+
+---方位文字
 ---@return string
 function City.bearing(x0, y0, x1, y1)
     local dx, dy = x1 - x0, y1 - y0
@@ -92,7 +134,7 @@ function City.bearing(x0, y0, x1, y1)
     if dist <= 400 then
         return '就在附近'
     end
-    local ns = math.abs(dy) < dist * 0.38 and '' or (dy < 0 and '北' or '南')
+    local ns = math.abs(dy) < dist * 0.38 and '' or (dy * City.NORTH > 0 and '北' or '南')
     local ew = math.abs(dx) < dist * 0.38 and '' or (dx > 0 and '东' or '西')
     return string.format('%s%s %d 米', ew, ns, math.floor(dist / 100))
 end
@@ -223,6 +265,17 @@ local WALL_ASSET = {
     [Generator.WEAK]   = 'wall_weak',
     [Generator.SEALED] = 'door_sealed',
 }
+-- 同样是承重墙，路障、废车、闸门用各自的模型；没配就退回墙体模型
+local SKIN_ASSET = { car = 'car', barricade = 'barricade', gate = 'gate' }
+
+local function bound(key)
+    return Assets.id('props', key) ~= nil or Assets.has_scene_model(key) == true
+end
+
+local function run_asset(kind, skin)
+    local key = SKIN_ASSET[skin]
+    return key and bound(key) and key or WALL_ASSET[kind]
+end
 
 local function place_run(run)
     local layout = City.layout
@@ -230,33 +283,77 @@ local function place_run(run)
     if run.cells == 1 and Generator.cell_at(layout, run.x, run.y) ~= run.kind then
         return
     end
-    if CityBlocks.editor_seed and run.kind == Generator.WALL then
-        -- 固定建筑和路障已经保存在 EntryMap，只补玩法碰撞。
-        for k = 0, run.cells - 1 do
-            local shift = (k * 2 - run.cells + 1) * layout.cell / 2
-            set_cell_collision(run.x + (run.vertical and 0 or shift),
-                run.y + (run.vertical and shift or 0), true)
-        end
-        return
-    end
-    local key = WALL_ASSET[run.kind]
+    local key = run_asset(run.kind, run.skin)
     local placeholder = not Assets.id('props', key)
-    local obj = not placeholder and Assets.create_prop(key, y3.point.create(run.x, run.y, 0), run.vertical and 90 or 0, run.cells)
+    local angle = run.vertical and 90 or 0
+    local obj
+    if City.baked and run.kind == Generator.WALL then
+        obj = nil -- 楼和路障已经摆在编辑器里，只补玩法碰撞
+    elseif not placeholder then
+        obj = Assets.create_prop(key, y3.point.create(run.x, run.y, 0), angle, run.cells)
+    elseif run.skin == 'car' then
+        obj = Assets.scene_model(key, run.x, run.y, angle)
+    end
     for k = 0, run.cells - 1 do
         local shift = (k * 2 - run.cells + 1) * layout.cell / 2
         local x = run.x + (run.vertical and 0 or shift)
         local y = run.y + (run.vertical and shift or 0)
         local _, index = Generator.cell_at(layout, x, y)
-        if placeholder then
-            obj = Assets.scene_model(key, x, y, run.vertical and 90 or 0)
+        if placeholder and run.skin ~= 'car' and not (City.baked and run.kind == Generator.WALL) then
+            obj = Assets.scene_model(key, x, y, angle)
         end
-        if obj then
+        if obj or City.baked then
             set_cell_collision(x, y, true)
             walls[index] = obj
         else
             layout.cells[index] = Generator.OPEN
         end
     end
+end
+
+local SKYLINE = { 'apartment', 'warehouse', 'house' }
+
+---不影响碰撞的街景：路灯、行道树、铺路、城外天际线
+---@return table[] { key, x, y, angle }
+local function street_scenery(layout)
+    local list, w = {}, layout.width
+    local function mark(key, x, y, angle)
+        if Assets.has_scene_model(key) then
+            list[#list + 1] = { key, x, y, angle }
+        end
+    end
+    local lamps = {}
+    for index, surface in ipairs(layout.surface) do
+        local col, row = (index - 1) % w, (index - 1) // w
+        local x, y = City.cell_center(index)
+        if surface == 3 and col % 2 == 0 and row % 2 == 0 then
+            mark('road', x + layout.cell / 2, y + layout.cell / 2, 0)
+        end
+        -- 主街、次街贴墙的一侧每隔七格左右立一根灯或一棵树
+        if (surface == 2 or surface == 3) and layout.cells[index] == Generator.OPEN
+            and (layout.cells[index - 1] == Generator.WALL or layout.cells[index - w] == Generator.WALL) then
+            local near = false
+            for _, other in ipairs(lamps) do
+                near = near or math.max(math.abs(other[1] - col), math.abs(other[2] - row)) < 7
+            end
+            if not near then
+                lamps[#lamps + 1] = { col, row }
+                local dx = layout.cells[index - 1] == Generator.WALL and -0.42 or 0
+                local dy = dx == 0 and -0.42 or 0
+                mark(#lamps % 3 == 0 and 'tree' or 'lamp', x + dx * layout.cell, y + dy * layout.cell, 0)
+            end
+        end
+    end
+    -- 大型模型放在可玩范围之外，给室内搜刮保留视野。
+    for i = 0, 7 do
+        local mid = layout.origin + (i * 9 + 4) * layout.cell
+        local lo, hi = layout.origin - 5 * layout.cell, layout.origin + (w + 5) * layout.cell
+        mark(SKYLINE[(layout.seed + i) % #SKYLINE + 1], mid, hi, 180)
+        mark(SKYLINE[(layout.seed + i + 1) % #SKYLINE + 1], lo, mid, 90)
+        mark(i % 2 == 0 and 'truck' or 'container', mid, lo + 2 * layout.cell, 0)
+        mark(i % 2 == 0 and 'container' or 'truck', hi - 2 * layout.cell, mid, 90)
+    end
+    return list
 end
 
 ---分帧搭建城市
@@ -272,54 +369,15 @@ function City.build()
     end
     walls = {}
     local layout = City.layout
-    local visible = {}
-    for kind, key in y3.util.sortPairs(WALL_ASSET) do
-        visible[kind] = Assets.id('props', key) ~= nil or Assets.has_scene_model(key) == true
-    end
-    for index, kind in ipairs(City.layout.cells) do
-        if visible[kind] == false and not (CityBlocks.editor_seed and kind == Generator.WALL) then
-            City.layout.cells[index] = Generator.OPEN
+    if not City.baked then
+        for index, kind in ipairs(layout.cells) do
+            if WALL_ASSET[kind] and not bound(run_asset(kind, layout.skins[index])) then
+                layout.cells[index] = Generator.OPEN
+            end
         end
     end
-    local runs = Generator.wall_runs(City.layout)
-    -- 主路中心线每隔两格放一块铺片，路口只放一次。
-    local markers = {}
-    if not CityBlocks.editor_seed then
-        local pitch = CityBlocks.block_cells + CityBlocks.road_cells
-        local function mark(key, x, y, angle)
-            if Assets.has_scene_model(key) then
-                markers[#markers+1] = {key, layout.origin + x * layout.cell,
-                    layout.origin + y * layout.cell, angle}
-            end
-        end
-        for k = 0, CityBlocks.blocks do
-            local axis = k * pitch + CityBlocks.road_cells / 2
-            for j = 1, layout.width - 1, 2 do
-                mark('road', axis, j, 90)
-                if (j - 1) % pitch ~= 0 then mark('road', j, axis, 0) end
-            end
-            for b = 0, CityBlocks.blocks do
-                local corner = (k + b) % 2 == 0 and 'lamp' or 'tree'
-                mark(corner, axis - 0.75, b * pitch + 0.25, 0)
-            end
-            -- 路边停放的车辆只作装饰，避开十字路口。
-            if k > 0 and k < CityBlocks.blocks then
-                local slot = (layout.seed + 3 * k) % CityBlocks.blocks
-                mark('car', axis - 0.7, slot * pitch + 6, 90)
-                mark('car', ((slot + 2) % CityBlocks.blocks) * pitch + 6, axis + 0.7, 0)
-            end
-        end
-        -- 大型模型放到可玩街区之外，给室内搜刮保留视野。
-        local skyline = {'apartment', 'warehouse', 'house'}
-        for i = 0, CityBlocks.blocks - 1 do
-            local mid = i * pitch + CityBlocks.road_cells + CityBlocks.block_cells / 2
-            local edge = layout.width + 5
-            mark(skyline[(layout.seed + i) % #skyline + 1], mid, edge, 180)
-            mark(skyline[(layout.seed + i + 1) % #skyline + 1], -5, mid, 90)
-            mark(i % 2 == 0 and 'truck' or 'container', mid, -2.5, 0)
-            mark(i % 2 == 0 and 'container' or 'truck', layout.width + 2.5, mid, 90)
-        end
-    end
+    local runs = Generator.wall_runs(layout)
+    local markers = City.baked and {} or street_scenery(layout)
     local i = 1
     y3.ltimer.loop(0.05, function(timer)
         if City.layout ~= layout then timer:remove() return end
@@ -337,6 +395,35 @@ function City.build()
             i = i + 1
         end
     end)
+end
+
+---玩法临时改动几格：关上安全屋的门、升起闸门。solid 为 false 时恢复通行。
+---没有可见模型的城市不会出现看不见的墙，返回 false。
+---@param cells integer[] 单元格下标
+---@param solid boolean
+---@param key string? 模型键，默认封堵门
+---@return boolean changed
+function City.set_barrier(cells, solid, key)
+    key = key or 'door_sealed'
+    if solid and not bound(key) then
+        return false
+    end
+    local layout = City.layout
+    for _, index in ipairs(cells) do
+        local x, y = City.cell_center(index)
+        if walls[index] then
+            walls[index]:remove()
+            walls[index] = nil
+        end
+        if solid then
+            local vertical = Generator.is_solid(layout, index - layout.width) and Generator.is_solid(layout, index + layout.width)
+            walls[index] = Assets.create_prop(key, y3.point.create(x, y, 0), vertical and 90 or 0)
+                or Assets.scene_model(key, x, y, vertical and 90 or 0)
+        end
+        layout.cells[index] = solid and Generator.SEALED or Generator.DOOR
+        set_cell_collision(x, y, solid)
+    end
+    return true
 end
 
 ---最近的可炸开墙体
@@ -386,3 +473,4 @@ function City.breach(x, y, radius)
 end
 
 return City
+

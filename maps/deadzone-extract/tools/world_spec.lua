@@ -207,10 +207,13 @@ end
 -- 城市生成
 -- ============================================================================
 
+-- 几个用例查的是同一批城市，生成一次反复用
+local cities = {}
 local function each_seed(count, fn)
     for i = 1, count do
         local seed = 100000 + (i * 7919) % 900000
-        fn(seed, Generator.generate(Blocks, seed))
+        cities[i] = cities[i] or Generator.generate(Blocks, seed)
+        fn(seed, cities[i])
     end
 end
 
@@ -225,6 +228,27 @@ CASES['同种子同城市不同种子不同城市'] = function()
         end
     end)
     assert(distinct == 60)
+end
+
+-- 这些种子第一次裁到的窗口盖不出城，必须能换一条随机流重来，而不是让整局开不了
+CASES['盖不出城的种子会自动重来'] = function()
+    local Roster = require('configs.maps_roster')
+    for _, t in ipairs({ { 1, 273100 }, { 1, 959153 }, { 2, 520056 }, { 2, 538520 }, { 2, 595066 }, { 2, 799901 },
+        { 2, 426005 }, { 2, 574871 }, { 2, 959153 }, { 3, 337724 } }) do
+        local styles = Roster.get(t[1]).skeletons
+        local layout = Generator.generate(Blocks, t[2], styles)
+        assert(layout.seed == t[2], '重来之后种子号变了')
+        assert(Generator.fingerprint(layout) == Generator.fingerprint(Generator.generate(Blocks, t[2], styles)), '同一个种子两次不一样')
+        local spawn = layout.landmarks.squad_spawn
+        local reached = Generator.flood(layout, spawn.x, spawn.y)
+        for key, lm in next, layout.landmarks do
+            local _, index = Generator.cell_at(layout, lm.x, lm.y)
+            assert(reached[index], string.format('图 %d 种子 %d 的 %s 走不到', t[1], t[2], key))
+        end
+    end
+    -- 真正的程序错误不能被当成“盖不出城”吞掉
+    local ok, why = pcall(Generator.generate, {}, 1)
+    assert(not ok and not tostring(why):find('盖不出城', 1, true), tostring(why))
 end
 
 CASES['地标箱子刷新位全部可达'] = function()
@@ -252,7 +276,7 @@ CASES['每座城市的箱子锚点够用'] = function()
                 count[zone] = (count[zone] or 0) + (a.hidden and 0 or 1)
             end
             for _, zone in ipairs(map_cfg.zones_enabled) do
-                assert((count[zone] or 0) >= 5, string.format('种子 %d 图%d 的 %s 区只有 %d 个锚点', seed, map_cfg.id, zone, count[zone] or 0))
+                assert((count[zone] or 0) >= 14, string.format('种子 %d 图%d 的 %s 区只有 %d 个锚点', seed, map_cfg.id, zone, count[zone] or 0))
             end
         end
     end)
@@ -284,6 +308,124 @@ CASES['撤离点周边一定有可引爆的物件'] = function()
                 end
                 assert(n >= rules.hotspot_count - 1, string.format('种子 %d 图%d 第 %d 个撤离点周边只有 %d 个可引爆物件', seed, map_cfg.id, i, n))
             end
+        end
+    end)
+end
+
+CASES['每张街道骨架都能用且只含约定字符'] = function()
+    local known = {}
+    for _, skel in ipairs(Blocks.skeletons) do
+        known[skel.id] = true
+        assert(#skel.rows == skel.size and skel.size >= Blocks.width, skel.id .. ' 尺寸不对')
+        for _, row in ipairs(skel.rows) do
+            assert(#row == skel.size and not row:find('[^.123]'), skel.id .. ' 有不认识的字符')
+        end
+        local layout = Generator.generate(Blocks, 4242, { skel.id })
+        assert(layout.skeleton == skel.id)
+    end
+    for _, map_cfg in ipairs(Roster.LIST) do
+        assert(#map_cfg.skeletons >= 3, map_cfg.name .. ' 可用的街道骨架太少')
+        for _, id in ipairs(map_cfg.skeletons) do
+            assert(known[id], '没有这张骨架：' .. id)
+        end
+    end
+end
+
+CASES['城市有小巷有穿堂楼且视线不会一眼看穿'] = function()
+    local sight_sum, count = 0, 0
+    each_seed(60, function(seed, layout)
+        local w, lane, indoor, best = layout.width, 0, 0, 0
+        for i = 1, w * w do
+            if not Generator.is_solid(layout, i) then
+                lane = lane + (layout.surface[i] == 1 and 1 or 0)
+                indoor = indoor + (layout.surface[i] == 5 and 1 or 0)
+            end
+        end
+        assert(lane >= 180, string.format('种子 %d 只有 %d 格小巷', seed, lane))
+        assert(indoor >= 220, string.format('种子 %d 只有 %d 格室内', seed, indoor))
+        for a = 0, w - 1 do
+            local h, v = 0, 0
+            for b = 0, w - 1 do
+                h = Generator.is_solid(layout, a * w + b + 1) and 0 or h + 1
+                v = Generator.is_solid(layout, b * w + a + 1) and 0 or v + 1
+                best = math.max(best, h, v)
+            end
+        end
+        assert(best <= 52, string.format('种子 %d 有一条 %d 格的直视线', seed, best))
+        sight_sum, count = sight_sum + best, count + 1
+    end)
+    assert(sight_sum / count <= 32, '直视线平均过长：' .. sight_sum / count)
+end
+
+CASES['安全屋前后两道门都通到街上'] = function()
+    each_seed(60, function(seed, layout)
+        assert(#layout.safehouses == 4, '应有一处避难所和三间安全屋')
+        local spawn = layout.landmarks.squad_spawn
+        local steps = Generator.distances(layout, spawn.x, spawn.y)
+        for _, house in ipairs(layout.safehouses) do
+            assert(#house.doors == 2 and #house.floor >= 5, house.key)
+            local saved = {}
+            for i, cell in ipairs(house.doors) do
+                assert(steps[cell], string.format('种子 %d 的 %s 有一道门走不到', seed, house.key))
+                saved[i], layout.cells[cell] = layout.cells[cell], Generator.SEALED
+            end
+            -- 关上两道门就是封闭的一间，且不影响外面任何地方
+            local inside = Generator.flood(layout, house.x, house.y)
+            local n = 0
+            for _ in next, inside do n = n + 1 end
+            assert(n == #house.floor, string.format('种子 %d 的 %s 关了门还漏风', seed, house.key))
+            for i, cell in ipairs(house.doors) do
+                layout.cells[cell] = saved[i]
+            end
+        end
+    end)
+end
+
+CASES['路障一定绕得过去且警报捷径确实省路'] = function()
+    local gates, barricades = 0, 0
+    each_seed(60, function(seed, layout)
+        for _, b in ipairs(layout.barricades) do
+            assert(b.detour >= Blocks.detour_min and b.detour <= Blocks.detour_max)
+            barricades = barricades + 1
+        end
+        for _, g in ipairs(layout.gates) do
+            gates = gates + 1
+            local step = g.vertical and 1 or layout.width
+            local mid = g.cells[(#g.cells + 1) // 2]
+            local x = layout.origin + (mid - step - 1) % layout.width * layout.cell + 70
+            local y = layout.origin + (mid - step - 1) // layout.width * layout.cell + 70
+            local before = Generator.distances(layout, x, y)[mid + step]
+            assert(before and before >= 10, string.format('种子 %d 的捷径两侧只差 %s 格', seed, tostring(before)))
+            for _, c in ipairs(g.cells) do
+                assert(layout.cells[c] == Generator.SEALED and layout.skins[c] == 'gate')
+            end
+        end
+    end)
+    assert(gates >= 60 * 2.5 and barricades >= 60 * 3, gates .. ' / ' .. barricades)
+end
+
+CASES['墙段合并后不丢格子也不碰看不见的'] = function()
+    each_seed(10, function(_, layout)
+        local covered = {}
+        for _, run in ipairs(Generator.wall_runs(layout)) do
+            for k = 0, run.cells - 1 do
+                local shift = (k * 2 - run.cells + 1) * layout.cell / 2
+                local kind, index = Generator.cell_at(layout, run.x + (run.vertical and 0 or shift), run.y + (run.vertical and shift or 0))
+                assert(kind == run.kind and not covered[index] and layout.skins[index] == run.skin)
+                covered[index] = true
+            end
+        end
+        local w = layout.width
+        for i = 1, w * w do
+            local x, y, seen = (i - 1) % w, (i - 1) // w, false
+            for dy = -1, 1 do
+                for dx = -1, 1 do
+                    if x + dx >= 0 and x + dx < w and y + dy >= 0 and y + dy < w then
+                        seen = seen or not Generator.is_solid(layout, i + dy * w + dx)
+                    end
+                end
+            end
+            assert(not (Generator.is_solid(layout, i) and seen) or covered[i], '走得到的墙没有实体')
         end
     end)
 end

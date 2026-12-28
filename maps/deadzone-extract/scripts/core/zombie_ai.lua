@@ -153,6 +153,79 @@ function ZombieAI.spawn_horde_staggered(center, spawn_angles, counts, spawn_dist
     end)
 end
 
+---从看不见的巷子、院子里冒出来，直扑目标。
+---@param center Point
+---@param counts table<string, integer>
+---@param min_dist number
+---@param max_dist number
+---@param ahead_bias integer? 从前进方向（离出生点更远的一侧）冒出来的千分比，不给就不分前后
+function ZombieAI.spawn_from_alleys(center, counts, min_dist, max_dist, ahead_bias)
+    local cx, cy = center:get_x(), center:get_y()
+    local squad = State.get_active_players()
+    local base = City.steps_from_start(cx, cy) or 0
+    local ahead, behind = {}, {}
+    for _, s in ipairs(City.spawns_between(cx, cy, min_dist, max_dist)) do
+        local seen = false
+        for _, pdata in ipairs(squad) do
+            local p = pdata.hero:get_point()
+            local dx, dy = p:get_x() - s.x, p:get_y() - s.y
+            local d2 = dx * dx + dy * dy
+            seen = seen or d2 < min_dist * min_dist * 0.5
+                or (d2 < GameBalance.VISION.day ^ 2 and not State.world:occluded(s.x, s.y, p:get_x(), p:get_y()))
+        end
+        if not seen then
+            local list = (City.steps_from_start(s.x, s.y) or 0) >= base and ahead or behind
+            list[#list + 1] = s
+        end
+    end
+    local queue = ZombieAI.expand_counts(counts)
+    State.pending_hordes = (State.pending_hordes or 0) + 1
+    local idx = 1
+    y3.ltimer.loop(GameBalance.ZOMBIE_DIRECTOR.horde_batch_interval, function(timer)
+        if State.ended or idx > #queue then
+            State.pending_hordes = State.pending_hordes - 1
+            timer:remove()
+            return
+        end
+        for _ = 1, 2 do
+            if idx > #queue or not has_room(queue[idx]) then
+                break
+            end
+            local front = not ahead_bias or math.random(1, 1000) <= ahead_bias
+            local pool = front and ahead or behind
+            pool = #pool > 0 and pool or (front and behind or ahead)
+            local point
+            if #pool > 0 then
+                local s = pool[math.random(1, #pool)]
+                point = y3.point.create(s.x, s.y, 0)
+            else
+                -- 四周一览无余：退到最远处再来
+                local ang = math.rad(math.random(0, 359))
+                point = y3.point.create(cx + math.cos(ang) * max_dist, cy + math.sin(ang) * max_dist, 0)
+            end
+            ZombieAI.spawn_one(queue[idx], point, center)
+            idx = idx + 1
+        end
+    end)
+end
+
+---首领和补给丧尸以外的特感
+function ZombieAI.is_plain_special(ztype)
+    local cfg = Zombies.LIST[ztype]
+    return cfg ~= nil and cfg.is_special == true and not cfg.is_boss
+end
+
+---@return integer
+function ZombieAI.count_specials()
+    local n = 0
+    for _, zdata in y3.util.sortPairs(State.zombies) do
+        if zdata.cfg.is_special and not zdata.cfg.is_boss and zdata.unit:is_alive() then
+            n = n + 1
+        end
+    end
+    return n
+end
+
 -- ============================================================================
 -- 特感技能
 -- ============================================================================

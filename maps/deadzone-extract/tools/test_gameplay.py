@@ -36,14 +36,15 @@ SOAKS = [
     dict(map=1, mode="endless_hold", players=2, seed=8, tough=True, assets="bound"),
     dict(map=1, mode="standard", players=4, seed=9, assets="bound"),
     dict(map=2, mode="standard", players=2, seed=10),
-    dict(map=3, mode="standard", players=3, seed=11, assets="zero"),
-    dict(map=1, mode="standard", players=4, seed=12, tough=True, chaos=True, assets="bound"),
-    dict(map=2, mode="standard", players=4, seed=13, tough=True, chaos=True, assets="zero"),
-    dict(map=3, mode="standard", players=4, seed=14, tough=True, chaos=True, assets="bound"),
+    dict(map=3, mode="standard", players=3, seed=11, assets="zero", ui=True),
+    dict(map=1, mode="standard", players=4, seed=12, tough=True, chaos=True, ui=True, assets="bound"),
+    dict(map=2, mode="standard", players=4, seed=13, tough=True, chaos=True, ui=True, assets="zero"),
+    dict(map=3, mode="standard", players=4, seed=14, tough=True, chaos=True, ui=True, assets="bound"),
 ]
 
 # 只给安装目录当搜索路径，漏拷任何一个文件都会在这里报错
 PACKAGED_START = """
+Mock.bind_assets(nil, 'deadzone.')
 local M = Mock.install({ players = 2, physics = true })
 require('deadzone.scripts.main')
 M.start()
@@ -185,7 +186,7 @@ def label(job):
     if kind != "soak":
         return arg
     flags = [f"图{arg['map']}", arg["mode"], f"{arg['players']}人", {"zero": "素材全空", "bound": "素材全绑"}.get(arg.get("assets"), "当前绑定")]
-    flags += [text for key, text in (("tough", "走完流程"), ("chaos", "乱按")) if arg.get(key)]
+    flags += [text for key, text in (("tough", "走完流程"), ("chaos", "乱按"), ("ui", "带界面")) if arg.get(key)]
     return "整局浸泡 " + " ".join(flags)
 
 
@@ -193,10 +194,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("filter", nargs="?", default="", help="只跑名字包含这段文字的用例")
     parser.add_argument("--quick", action="store_true", help="跳过整局浸泡")
+    parser.add_argument("--part", default="1/1", help="只跑第几份，例如 2/3，方便拆开并行")
     parser.add_argument("--jobs", type=int, default=max(1, min(8, (os.cpu_count() or 2) - 1)))
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")    # 子进程里安装脚本也会打印中文
 
     bad_syntax = 0
     lua = runtime()
@@ -219,6 +222,8 @@ def main():
     jobs.append(("safety", None, "拒绝危险安装路径，替换中断可回滚，成功后保留备份"))
     jobs.append(("package", None, "安装到 Y3 工程目录后能从 deadzone.scripts.main 开局"))
     jobs = [job for job in jobs if args.filter in label(job)]
+    part, parts = map(int, args.part.split("/"))
+    jobs = jobs[part - 1::parts]
 
     failed = bad_syntax
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:

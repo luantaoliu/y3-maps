@@ -24,6 +24,7 @@ local LobbyUI             = require(ROOT .. 'scripts.ui.lobby_ui')
 local Base                = require(ROOT .. 'scripts.meta.base')
 local ArchiveSystem       = require(ROOT .. 'scripts.meta.archive_system')
 local PlatformStore       = require(ROOT .. 'scripts.meta.platform_store')
+local Missions            = require(ROOT .. 'scripts.meta.missions')
 local LobbyMeta           = require(ROOT .. 'scripts.meta.lobby_meta')
 local CampShop            = require(ROOT .. 'scripts.meta.camp_shop')
 local InventorySystem     = require(ROOT .. 'scripts.core.inventory_system')
@@ -46,6 +47,10 @@ local MapMechanics        = require(ROOT .. 'scripts.core.map_mechanics')
 local StreetProps         = require(ROOT .. 'scripts.core.street_props')
 local StrikeSystem        = require(ROOT .. 'scripts.core.strike_system')
 local ThreatDirector      = require(ROOT .. 'scripts.core.threat_director')
+local HordeDirector       = require(ROOT .. 'scripts.core.horde_director')
+local Wardrobe            = require(ROOT .. 'scripts.core.wardrobe')
+local Safehouse           = require(ROOT .. 'scripts.core.safehouse')
+local AlarmGates          = require(ROOT .. 'scripts.core.alarm_gates')
 local WorldEvents         = require(ROOT .. 'scripts.core.world_events')
 local Expedition          = require(ROOT .. 'scripts.core.expedition')
 local Hotkeys             = require(ROOT .. 'scripts.input.hotkeys')
@@ -139,9 +144,15 @@ local function wire_callbacks()
     EventBus.clear()
     EventBus.on('zombie_killed', function(ev)
         ContractSystem.on_zombie_killed(ev.zdata)
+        if ev.zdata.cfg.is_boss then
+            Missions.add(ev.killer_pdata, 'bosses')
+        elseif ev.zdata.cfg.is_special then
+            Missions.add(ev.killer_pdata, 'specials')
+        end
     end)
     EventBus.on('crate_searched', function(ev)
         Base.salvage(ev.pdata)
+        Missions.add(ev.pdata, 'crates')
         ContractSystem.on_crate_searched(ev.pdata, ev.zone_id)
     end)
     EventBus.on('airdrop_requested', function()
@@ -150,13 +161,15 @@ local function wire_callbacks()
     EventBus.on('player_confirmed_death', function(ev)
         AirdropAndCrates.drop_ally_relic_bag(ev.pdata, ev.point)
     end)
-    EventBus.on('fort_deployed', function()
+    EventBus.on('fort_deployed', function(ev)
+        Missions.add(ev.pdata, 'forts')
         ContractSystem.on_fort_deployed()
     end)
 
     ExtractionSystem.on_check_match_end          = SquadRescue.check_match_end
     EndlessMode.on_check_match_end               = SquadRescue.check_match_end
     CampShop.equip_armor_fn                      = ArmorSystem.equip
+    LobbyMeta.on_character_changed               = Wardrobe.dress -- 整备期换角色，站在营地里的人当场换装
     ArmorSystem.on_armor_changed                 = WeaponSystem.refresh_speed
     AttachmentAndClass.on_refresh_speed          = WeaponSystem.refresh_speed
     AttachmentAndClass.on_repair_forts_in_radius = FortificationSystem.rearm_and_repair_in_radius
@@ -164,6 +177,10 @@ local function wire_callbacks()
     MapMechanics.on_spawn_ambush                 = ZombieAI.spawn_horde_staggered
     HeatSystem.on_spawn_horde                    = ZombieAI.spawn_horde_staggered
     WorldSim.on_player_mobility                  = WeaponSystem.refresh_speed
+    WorldSim.on_breach = function()
+        AlarmGates.on_breach()
+        Safehouse.on_breach()
+    end
     NoiseSystem.on_growl = function(point)
         HudBridge.play_sfx_3d('zombie_growl', point, false, 'growl')
     end
@@ -279,26 +296,13 @@ function Main.build_world(map_id)
     announce(map_cfg, draw_mutators(map_cfg.difficulty))
 end
 
----换上已拥有的皮肤或角色模型，都没绑定就保持物编原样
-local function dress(pdata)
-    local model
-    for _, skin in ipairs({ 'skin_gold_tracer', 'skin_blackhawk_flare' }) do
-        if not model and PlatformStore.has_sku(pdata.player, skin) then
-            model = Assets.id('models', skin)
-        end
-    end
-    model = model or Assets.id('models', 'char_' .. pdata.class_id)
-    if model then
-        pdata.hero:replace_model(model)
-    end
-end
-
 local function deploy_squad()
     local entry = City.landmark('squad_spawn')
     for idx, pdata in ipairs(State.get_active_players()) do
-        pdata.hero:set_point(City.open_point(entry.x + (idx - 1) * SQUAD_GAP, entry.y))
+        -- 避难所不大，两两一排站开
+        pdata.hero:set_point(City.open_point(entry.x + (idx - 1) % 2 * SQUAD_GAP, entry.y + (idx - 1) // 2 * SQUAD_GAP))
         WorldSim.enlist_player(pdata)
-        dress(pdata)
+        Wardrobe.dress(pdata)
         Base.supply(pdata)
         AttachmentAndClass.grant_class_starter_kit(pdata)
         if Tuning.flag(pdata, 'full_start_ammo') then
@@ -338,7 +342,11 @@ local function start_raid(map_cfg)
     MapMechanics.start()
     WorldEvents.start()
     Expedition.start()
-    HudBridge.broadcast('靠近物资箱按 F 搜索，Z 停火，Shift 潜行，空格集火。按 M 规划路线，X 呼救。')
+    AlarmGates.setup()
+    Safehouse.start()
+    HordeDirector.start()
+    HudBridge.broadcast('大街多半堵着，钻小巷、穿楼绕过去；撬开警报闸门能抄近路，但会引来尸潮。')
+    HudBridge.broadcast('靠近物资箱按 F 搜索，Z 停火，Shift 潜行，空格集火。按 M 看战术地图，X 呼救。')
 end
 
 function Main.depart()
@@ -349,6 +357,7 @@ function Main.depart()
     Main.build_world(endless and 1 or State.current_map_id)
     deploy_squad()
     State.started = true
+    RaidUI.prompt = Hotkeys.prompt
     RaidUI.start()
     HudBridge.on_refresh = RaidUI.refresh
     start_common()

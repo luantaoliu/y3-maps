@@ -23,7 +23,16 @@ local next_call_at = 0
 function StrikeSystem.setup()
     next_call_at = 0
     hub = { point = City.landmark_point(Cfg.hub.landmark), uses = Cfg.hub.uses, ready_at = 0 }
-    Assets.create_unit(y3.player.get_by_id(1), 'comms_hub', hub.point, 0)
+    Assets.create_fixture(y3.player.get_by_id(1), 'comms_hub', hub.point, 0)
+end
+
+---@return string?
+function StrikeSystem.prompt(pdata)
+    if not hub or hub.uses <= 0 or pdata.hero:get_point():get_distance_with(hub.point) > Cfg.hub.reach then
+        return nil
+    end
+    local left = math.ceil(hub.ready_at - y3.game.current_game_run_time())
+    return left > 0 and string.format('通讯支点校准中，%d 秒', left) or 'F 接入通讯支点（换空中支援）'
 end
 
 ---F 键：接入通讯支点换取空袭次数

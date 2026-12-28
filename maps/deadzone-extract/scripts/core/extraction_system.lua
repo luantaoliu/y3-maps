@@ -137,7 +137,7 @@ function ExtractionSystem.call_extraction(pdata, point_id, ignore_distance)
     ext.center_point     = center
     Defense.prepare(ext)
 
-    ext.beacon_unit = Assets.create_unit(pdata.player, 'extract_beacon', center, 0)
+    ext.beacon_unit = Assets.create_fixture(pdata.player, 'extract_beacon', center, 0)
     local flare_vfx = PlatformStore.has_sku(pdata.player, 'skin_blackhawk_flare') and 'vfx_flare_blue' or 'flare_red_smoke'
     HudBridge.play_sfx_3d('flare_launch', center, true)
     HudBridge.spawn_vfx(flare_vfx, center, { scale = 1.8, time = prep_sec + duration })
@@ -262,7 +262,7 @@ function ExtractionSystem.start()
                 local vehicle = VEHICLES[State.current_map_cfg.rules.extract_vehicle]
                 HudBridge.play_sfx_3d(vehicle.sfx, ext.center_point, true)
                 HudBridge.spawn_vfx('heli_landing_dust', ext.center_point, { scale = 2.0, time = 4.0 })
-                ext.heli_unit = Assets.create_unit(y3.player.get_by_id(1), vehicle.unit, ext.center_point, 0)
+                ext.heli_unit = Assets.create_fixture(y3.player.get_by_id(1), vehicle.unit, ext.center_point, 0)
                 HudBridge.broadcast(string.format(vehicle.arrive, ecfg.boarding_window))
             end
 

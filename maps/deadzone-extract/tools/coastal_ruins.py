@@ -242,3 +242,6 @@ for key in ['crates', 'spawns', 'prop_slots']:
     lines += ['    local ' + key + ' = {' + ','.join((str(idx(p.x / 100, p.y / 100)) for p in (l[key][k] for k in range(1, len(l[key]) + 1)))) + '}', '    for k, i in ipairs(' + key + ') do', '        local p = layout.' + key + '[k]', '        p.x, p.y = (i%72)*140-4970, (i//72)*140-4970', '    end']
 lines += ['end']
 (out / 'coastal_ruins.lua').write_text('\n'.join(lines) + '\n', encoding='utf8')
+
+
+

@@ -181,11 +181,10 @@ function CampShop.buy_item(pdata, item_id)
                     CampShop.equip_armor_fn(pdata, entry.id)
                 end
             elseif entry.kind == 'fort' then
-                local fcfg = Fortifications.get(entry.id)
-                if not InventorySystem.add_item(pdata, { kind = 'fort', id = entry.id, value = fcfg and fcfg.value or entry.price }) then return false end
+                -- 商店货的回收价只有买价一半，不能倒手赚钱
+                if not InventorySystem.add_item(pdata, { kind = 'fort', id = entry.id, value = price // 2, from_stash = true }) then return false end
             elseif entry.kind == 'consumable' then
-                local ccfg = LootAndContracts.CONSUMABLES[entry.id]
-                if not InventorySystem.add_item(pdata, { kind = 'consumable', id = entry.id, value = ccfg and ccfg.value or entry.price }) then return false end
+                if not InventorySystem.add_item(pdata, { kind = 'consumable', id = entry.id, value = price // 2, from_stash = true }) then return false end
             elseif entry.kind == 'throwable' then
                 ThrowableSystem.add(pdata, entry.id, 2)
             end

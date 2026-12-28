@@ -69,6 +69,17 @@ local function confirm_player_death(pdata)
     SquadRescue.check_match_end()
 end
 
+---@return string?
+function SquadRescue.prompt(rescuer)
+    local here = rescuer.hero:get_point()
+    for _, ally in y3.util.sortPairs(State.players) do
+        if ally.player_id ~= rescuer.player_id and ally.alive and ally.downed and ally.hero
+            and ally.hero:get_point():get_distance_with(here) <= GameBalance.PLAYER.revive_range then
+            return 'F 急救 ' .. ally.player:get_name()
+        end
+    end
+end
+
 ---尝试由 rescuer 拉起附近倒地的队友（按键 F）
 ---@param rescuer table
 ---@return boolean

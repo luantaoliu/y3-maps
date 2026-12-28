@@ -1,20 +1,15 @@
 # 《死城撤离》v2.0 美术、特效、音效清单
 
-> 键名与 [configs/editor_ids.lua](../configs/editor_ids.lua) 一一对应。在编辑器里导入素材后，把数字 ID 填到同名键即可生效。
-> 留 `0` 的键会静默跳过，玩法不受影响，可以分批补。
+> 这里列出每个键该是什么样的素材，供挑选和替换时对照。键名与 [configs/editor_ids.lua](../configs/editor_ids.lua) 一一对应。
 >
-> **想先听到声音**：在 `maps/deadzone-extract/` 目录执行下面的命令，会生成全部 102 个音效键的单声道占位 WAV，文件名就是键名。
+> **不用从零准备**：官方素材会自动挑选下载，102 个音效也有代码合成的一套，可以打开 [试听页](previews/audio.html) 听。怎么导入、怎么切换，见 [素材切换与物编生成](11-assets-and-objects.md)。
 >
-> ```powershell
-> node tools/build_placeholder_audio.mjs "D:/deadzone-placeholder-sfx"
-> ```
->
-> 占位音效是合成的，只用来核对触发时机和远近，正式版请换成实录素材。
+> 自己有更好的素材时，导入编辑器后把编号填到同名键，它会优先于其他来源。
 
 ## 一、26 把真实枪械：独立 3D 音效与弹道特效对照表（含图 2 / 图 3 专属 6 重器）
 
 > **混音与手感铁律**：
-> 1. 枪声裁剪开头静音（`< 5ms` 起音），导出为 **WAV / OGG（单声道 Mono）**——Y3 的 3D 空间音效需要单声道音源才能正确按左右声道与距离衰减。
+> 1. 枪声裁剪开头静音（`< 5ms` 起音），导出为 **WAV / MP3（单声道）**——Y3 的 3D 空间音效需要单声道音源才能正确按左右声道与距离衰减。
 > 2. 高射速武器（Vector / P90 / M249 / M134 / 喷火器 / 加特林）已由 `fx_manager.lua` 按玩家/炮台分源节流，无需做多音轨叠音。
 
 | 品质 | 枪械 | 战区 | `editor_ids.sfx` 键 | 听感特征 | 枪口特效 (`vfx`) | 曳光投射物 (`projectiles`) |
@@ -79,39 +74,33 @@
 
 **沿用旧版的特效键**：命中 `hit_flesh`、`hit_heavy_blood`、`hit_armor_spark`、`shell_eject`；爆炸与投掷 `explosion_boomer`、`explosion_claymore`、`explosion_frag`、`vfx_flashbang`、`vfx_smoke_cloud`、`vfx_fire_pool`、`vfx_decoy_spark`；技能与状态 `scream_wave`、`downed_marker`、`vfx_heal_aura`、`vfx_emp_pulse`、`vfx_focus_mark`、`vfx_taunt_shield`、`vfx_toxic_fog`；撤离与掉落 `flare_red_smoke`、`vfx_flare_blue`、`heli_landing_dust`、`loot_red_beam`。
 
-**动态威胁配乐**（立体声循环 OGG）：`threat_coastal`、`threat_harbor`、`threat_winter`，每座城市一条。平时完全没有音乐，被追时 4 秒淡入，脱离后 6 秒淡出。素材应是克制的低频脉冲，不要旋律和人声。旧版五条 `bgm_*` 已取消，不用再做。
+**动态威胁配乐**（可循环）：`threat_coastal`、`threat_harbor`、`threat_winter`，每座城市一条。平时完全没有音乐，被追时 4 秒淡入，脱离后 6 秒淡出。素材应是克制的低频脉冲，不要旋律和人声。旧版五条 `bgm_*` 已取消，不用再做。
 
 ## 四、模型与场景物件
 
 | 分类 | 键 | 说明 |
 |---|---|---|
-| **城市墙体，优先做** | `props.wall_solid`、`wall_weak`、`door_sealed` | 可破坏物，单格宽 140，长墙沿 X 轴拉伸。未绑定的墙段会开放通行。脆弱墙要有裂纹，封堵门要有木板或铁链，让人看出能炸 |
-| 街边物件 | `props.prop_hydrant`、`prop_fuel_drum`、`prop_car`、`prop_transformer`、`prop_gas_valve`、`prop_cryo_tank`、`prop_container` | 没绑时逻辑仍在但看不见，因此图 1 至少要先绑油桶、消防栓、轿车 |
-| 新增感染者 | `units.zombie_tanker`（背罐工程尸）、`zombie_spitter`（防化酸液尸） | 没绑时借用自爆胖子和尖叫者 |
-| 通讯支点 | `units.comms_hub` | 没绑时借用求救终端 |
+| 城市墙体 | `props.wall_solid`、`wall_weak`、`door_sealed` | 可破坏物，单格宽 140，长墙沿 X 轴拉伸。没绑时用官方墙体模型顶替。脆弱墙要有裂纹，封堵门要有木板或铁链，让人看出能炸 |
+| 街上的障碍 | `props.barricade`、`car`、`gate` | 路障占 1 格，废车占 2 格，闸门要让人看出能撬开。没绑时先用 `configs/scene_models.lua` 里的官方模型顶替 |
+| 街边物件 | `props.prop_hydrant`、`prop_fuel_drum`、`prop_car`、`prop_transformer`、`prop_gas_valve`、`prop_cryo_tank`、`prop_container` | 没绑时用 `configs/scene_models.lua` 里的官方模型顶替 |
+| 新增感染者 | `units.zombie_tanker`（背罐工程尸）、`zombie_spitter`（防化酸液尸） | 由代码写入，外观用官方模型 |
+| 通讯支点 | `units.comms_hub` | 由代码写入，外观是信号塔 |
 | 角色与皮肤外观 | `models.char_*`、`models.skin_*`、`models.zombie_*` | 只换模型，不影响物编数值 |
 | 单张地图换素材 | `map_overrides[地图编号]` | 例如图 3 的行尸换成雪地款 |
 
 第三方模型没有 `weapon`、`origin` 挂点时，把 `sockets` 里对应的 `socket` 设为 `nil`，会改用朝向偏移。
 
-## 五、物编里要手动设置的数值
+## 五、物编数值
 
-普通攻击由 Y3 单位自己完成，脚本不会改攻击范围，需要在物编里照这张表填，否则感染者可能够不到墙后的人或隔着墙打人。下表与坐标同一口径（一格墙宽 140）。物编界面显示的单位可能不同，填完请拿一格墙宽对照实测。
-
-| 感染者 | 攻击范围 |
-|---|---|
-| 普通行尸 | 110 |
-| 疾跑丧尸 | 110 |
-| 防爆警尸 | 120 |
-| 自爆胖子 | 130 |
-| 扑杀猎手 | 130 |
-| 尖叫者 | 120 |
-| 背罐工程尸 | 125 |
-| 防化酸液尸 | 120 |
-| 暴君（重甲变异体） | 185 |
-
-其余生命、攻击、移速由脚本在刷怪时写入。
+攻击范围、碰撞、移速等由 `tools/build_objects.py` 从 `configs/zombies.lua` 换算后写入物编，不用手动填。物编里的长度是米，配置里是厘米。生命、攻击、移速在刷怪时还会由脚本按人数和难度重算。
 
 ## 六、性能
 
 血雾、火花、抛壳等次要粒子统一限流，每秒最多 28 个。同一种枪声按声源限制重播间隔，不同玩家互不吞音。全场感染者上限 300。数值都在 [configs/game_balance.lua](../configs/game_balance.lua)。
+
+## 七、界面图标（已生成）
+
+184 张图标在 `assets/ui/icons/`，总览见 [图标表](previews/icons.png)。覆盖枪械、护甲、投掷物、工事、弹药、贵重物、特殊货物、材料、基地设施、天赋、强化卡、手感模块、技能、界面符号和八张城市缩略图。
+
+- 重新生成：`python tools/build_icons.py` 与 `python tools/build_city_thumbs.py`，需要 `pillow`。
+- 想换成手绘版，直接覆盖同名 PNG，再按 [接入步骤第 5 步](04-windows-30min-quickstart.md#第-5-步一键导入图标官方素材与场景) 重新导入。

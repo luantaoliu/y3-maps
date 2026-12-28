@@ -26,24 +26,49 @@ local WorldEvents         = require(ROOT .. 'scripts.core.world_events')
 local ExtractionSystem    = require(ROOT .. 'scripts.core.extraction_system')
 local Defense             = require(ROOT .. 'scripts.core.defense')
 local PerkSystem          = require(ROOT .. 'scripts.core.perk_system')
+local Safehouse           = require(ROOT .. 'scripts.core.safehouse')
+local AlarmGates          = require(ROOT .. 'scripts.core.alarm_gates')
+local RaidBag             = require(ROOT .. 'scripts.ui.raid_bag')
+local TacMap              = require(ROOT .. 'scripts.ui.tac_map')
 
 local Hotkeys = {}
 
 -- F 键优先级：排在前面的先判断，处理了就停
+-- 每项 { 处理函数, 提示函数 }：提示函数告诉界面「现在按 F 会做什么」，顺序与处理一致
 local INTERACTIONS = {
-    SquadRescue.try_revive_nearby,
-    MapMechanics.try_flip_power_switch,
-    StrikeSystem.try_hack_hub,
-    Expedition.interact,
-    WorldEvents.try_interact_nearby,
-    function(p) return AirdropAndCrates.try_interact_nearby(p, LootSystem.start_search) end,
-    FortificationSystem.interact_nearby,
-    StreetProps.try_interact,
+    { SquadRescue.try_revive_nearby, SquadRescue.prompt },
+    { MapMechanics.try_flip_power_switch, MapMechanics.prompt },
+    { StrikeSystem.try_hack_hub, StrikeSystem.prompt },
+    { Expedition.interact, Expedition.prompt },
+    { Safehouse.try_interact, Safehouse.prompt },
+    { AlarmGates.try_interact, AlarmGates.prompt },
+    { WorldEvents.try_interact_nearby, WorldEvents.prompt },
+    { function(p) return AirdropAndCrates.try_interact_nearby(p, LootSystem.start_search) end,
+        function(p)
+            local label = AirdropAndCrates.nearby_label(p.hero:get_point())
+            return label and 'F 搜索' .. label
+        end },
+    { FortificationSystem.interact_nearby, FortificationSystem.prompt },
+    { StreetProps.try_interact, StreetProps.prompt },
 }
 
+---身边此刻能按 F 做的事
+---@return string?
+function Hotkeys.prompt(p)
+    if Channel.is_busy(p) or p.downed then
+        return nil
+    end
+    for _, item in ipairs(INTERACTIONS) do
+        local text = item[2](p)
+        if text then
+            return text
+        end
+    end
+end
+
 function Hotkeys.interact(p)
-    for _, handler in ipairs(INTERACTIONS) do
-        if handler(p) then
+    for _, item in ipairs(INTERACTIONS) do
+        if item[1](p) then
             return
         end
     end
@@ -69,6 +94,21 @@ local function use_gadget_or_plate(p)
     end
 end
 
+---地图和背包一次只开一个；没有画布时退回聊天栏文字
+local function toggle_map(p)
+    RaidBag.close(p)
+    if not TacMap.toggle(p) then
+        Expedition.route(p)
+    end
+end
+
+local function toggle_bag(p)
+    TacMap.close(p)
+    if not RaidBag.toggle(p) then
+        InventorySystem.print_summary(p)
+    end
+end
+
 ---{ 键名, 动作, always = 读条和被压制时也响应 }
 local BINDINGS = {
     { 'Z', toggle_fire, always = true },
@@ -90,7 +130,8 @@ local BINDINGS = {
     { 'T', InventorySystem.share_ammo_to_ally },
     { 'X', function(p) ExtractionSystem.call_extraction(p, nil, false) end },
     { 'E', Defense.activate },
-    { 'M', Expedition.route },
+    { 'M', toggle_map, always = true },
+    { 'TAB', toggle_bag, always = true },
     { 'KEY_1', function(p) PerkSystem.choose(p, 1) end },
     { 'KEY_2', function(p) PerkSystem.choose(p, 2) end },
     { 'KEY_3', function(p) PerkSystem.choose(p, 3) end },

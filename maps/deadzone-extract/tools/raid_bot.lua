@@ -169,6 +169,7 @@ function Bot.new(M, opts)
         return State.fortifications
     end
     local claimed = {}
+    local Safehouse = require('scripts.core.safehouse')
 
     local function pick_goal(p, sec)
         local ext = State.extraction
@@ -182,6 +183,22 @@ function Bot.new(M, opts)
         end
         if opts.mode == 'endless_hold' then
             return City.landmark_point(Zones[1].point_key), 'hold'
+        end
+        -- 伤得重就近进安全屋，领补给、关门回血
+        if p.hero.hp < p.hero.attrs['最大生命'] * (claimed.resting and 0.7 or 0.4) then
+            local best, best_dist
+            for _, house in ipairs(Safehouse.list()) do
+                local d = house.point:get_distance_with(p.hero.pt)
+                if (house.closed or M.clock >= house.ready_at) and d < (best_dist or 3200) then
+                    best, best_dist = house, d
+                end
+            end
+            claimed.resting = best
+            if best then
+                return best.point, best.closed and 'stay' or 'use'
+            end
+        else
+            claimed.resting = nil
         end
         if sec >= opts.extract_after then
             if State.power_switches_on < State.power_switches_req then
@@ -274,6 +291,8 @@ function Bot.new(M, opts)
                         if goal then
                             if act == 'call' then
                                 M.key('X', id)
+                            elseif act == 'stay' then
+                                p.hero.dest = nil
                             elseif act == 'hold' then
                                 if State.extraction.stage == 'prep' or opts.mode == 'endless_hold' then
                                     M.key('G', id)

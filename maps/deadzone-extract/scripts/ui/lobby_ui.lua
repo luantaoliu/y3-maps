@@ -1,775 +1,646 @@
 --[[
-    营地大厅 / 局外成长图形化 UI 桥接层（Lobby UI Bridge）
+    营地大厅：出征、干员、天赋、仓库、基地、军需、任务、商城
     ================================================================
-    设计原则：
-    1. 控件全部按 EditorIDs.ui.lobby_root（默认 'deadzone_lobby'）为根路径查找。
-    2. 每个节点都通过 pcall 安全获取：在 Y3 UI 编辑器里只建了哪几个按钮，
-       就只激活哪几个，未建的节点静默跳过，绝不报错。
-    3. 所有按钮回调统一复用现有业务模块（LobbyMeta / CampShop / StashAndLoadout /
-       Base / PlatformStore），与聊天指令完全同源。
-    4. 控件命名清单见 docs/09-y3-lobby-ui-guide.md。
+    - 画布和控件全部由脚本创建，编辑器里不用摆任何东西。
+    - 除「出征」外的七页共用一套「左分类 + 中间格子 + 右详情」，内容见 scripts/ui/camp_pages.lua。
+    - 点格子只是查看，花钱或出售要再点详情里的按钮；大额操作要点两次。
+    - 所有按钮都调用与聊天指令相同的业务函数。
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
-local EditorIDs          = require(ROOT .. 'configs.resolved_ids')
-local MapsRoster         = require(ROOT .. 'configs.maps_roster')
-local ModesAndPerks      = require(ROOT .. 'configs.modes_and_perks')
-local MetaUnlocks        = require(ROOT .. 'configs.meta_unlocks')
-local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
-local ExpeditionCfg      = require(ROOT .. 'configs.expedition')
-local PlatformStoreCfg   = require(ROOT .. 'configs.platform_store')
-local Weapons            = require(ROOT .. 'configs.weapons')
-local State              = require(ROOT .. 'scripts.core.state')
-local InventorySystem    = require(ROOT .. 'scripts.core.inventory_system')
-local Base               = require(ROOT .. 'scripts.meta.base')
-local LobbyMeta          = require(ROOT .. 'scripts.meta.lobby_meta')
-local CampShop           = require(ROOT .. 'scripts.meta.camp_shop')
-local StashAndLoadout    = require(ROOT .. 'scripts.meta.stash_and_loadout')
-local PlatformStore      = require(ROOT .. 'scripts.meta.platform_store')
+local EditorIDs     = require(ROOT .. 'configs.resolved_ids')
+local MapsRoster    = require(ROOT .. 'configs.maps_roster')
+local ModesAndPerks = require(ROOT .. 'configs.modes_and_perks')
+local MetaUnlocks   = require(ROOT .. 'configs.meta_unlocks')
+local State         = require(ROOT .. 'scripts.core.state')
+local Seeds         = require(ROOT .. 'scripts.core.seeds')
+local Missions      = require(ROOT .. 'scripts.meta.missions')
+local HudBridge     = require(ROOT .. 'scripts.ui.hud_bridge')
+local Style         = require(ROOT .. 'scripts.ui.camp_style')
+local ItemInfo      = require(ROOT .. 'scripts.ui.item_info')
+local PAGES         = require(ROOT .. 'scripts.ui.camp_pages')
+local Art           = require(ROOT .. 'configs.ui_art')
 
-local Style = require(ROOT .. 'scripts.ui.camp_style')
-local Art = require(ROOT .. 'configs.camp_art')
 local LobbyUI = {}
-local MODE_LABELS = {standard='标准搜打撤', blitz='快速撤离', endless_hold='无尽防守'}
-local function city_name(cfg) return (cfg.name:gsub('^图%d+ · ', '')) end
 
 LobbyUI.on_toggle_ready = nil
 LobbyUI.on_select_map   = nil
 LobbyUI.on_select_mode  = nil
 
-local TABS = { 'deploy', 'chars', 'talents', 'stash', 'base', 'mall' }
-local TAB_LABELS = {
-    deploy  = '出征选图',
-    chars   = '角色背包',
-    talents = '天赋蓝图',
-    stash   = '营地仓库',
-    base    = '远征基地',
-    mall    = '官方商城',
-}
-local CHAR_ORDER = { 'assault', 'engineer', 'marksman', 'medic', 'scout', 'demoman', 'vanguard', 'turret_master' }
-local TALENT_ORDER = { 'vitality', 'mobility', 'gunsmith', 'fort_mastery', 'scavenger' }
-local HIDEOUT_ORDER = { 'safe_box', 'tactical_rig', 'armory_bench' }
-local GUN_BP_ORDER = { 'm4a1', 'benelli_m4', 'hk416', 'aa12', 'm249', 'awm', 'scar_h', 'm240b' }
-local MODE_ORDER = { 'standard', 'blitz', 'endless_hold' }
-local STASH_PAGE_SIZE = 6
-local CANVAS_CANDIDATES = { 'Main', 'panel_2', 'panel_1', 'main', 'Panel_1', 'canvas' }
+local ZONE_ART = { 'zone1', 'zone2', 'zone3' }  -- 三个战区的大图
+local TABS = { 'deploy', 'chars', 'talents', 'stash', 'base', 'shop', 'tasks', 'mall' }
+local TAB_LABELS = { deploy = '出征', chars = '干员', talents = '天赋', stash = '仓库', base = '基地', shop = '军需', tasks = '任务', mall = '商城' }
+local MODES = { 'standard', 'blitz', 'endless_hold' }
+local MODE_LABELS = { standard = '标准搜打撤', blitz = '快速撤离', endless_hold = '无尽防守' }
+local TONES = { good = Style.GOOD, warn = Style.WARN, dim = Style.DIM, gold = 'FFD36B', bad = Style.BAD }
+-- 与 configs/city_skeletons.lua 的编号对应
+local BLOCK_NAMES = { lilong = '里弄老街', harbor = '海港坡城', arcade = '骑楼老城', hillside = '山城梯坎', terrace = '洋楼街区',
+    baroque = '老道外大院', avenue = '放射大道', hutong = '胡同' }
 
----@type table<integer, table> pid -> { tab = string, stash_page = integer, bound = boolean, nodes = table? }
-local ui_state = {}
+local COLS, ROWS = 4, 3
+local PER_PAGE = COLS * ROWS
+local MAX_GROUPS, MAX_TOOLS, MAX_STATS, KIT_SLOTS = 5, 3, 5, 12
+local CONFIRM_SEC, TOAST_SEC = 4, 6
 
-local function get_state(pid)
-    local st = ui_state[pid]
-    if not st then
-        st = { tab = 'deploy', stash_page = 1, bound = false, nodes = nil }
-        ui_state[pid] = st
-    end
-    return st
+---@type table<integer, table> 玩家编号 → 界面状态
+local screens = {}
+
+local function city_name(cfg)
+    return (cfg.name:gsub('^图%d+ · ', ''))
 end
 
-local function root_path()
-    return (EditorIDs.ui and EditorIDs.ui.lobby_root) or 'deadzone_lobby'
+-- ============================================================================
+-- 搭建
+-- ============================================================================
+
+---按钮：登记到 nodes[key]，事件统一在 bind 里挂
+local function text_button(view, parent, key, x, y, w, h, text, size, texture)
+    local item = Style.text_button(parent, x, y, w, h, text, size, texture)
+    view.nodes[key] = item.btn
+    return item
 end
 
-local function child_path(rel)
-    if not rel or rel == '' then
-        return root_path()
+local function build_top(view, root)
+    Style.art(root, 810, 892, 1620, 94, Art.get('steel'))
+    Style.label(root, 124, 902, 210, 44, '死城撤离', 33, 'FFDC92')
+    Style.label(root, 124, 870, 210, 22, 'D E A D Z O N E', 14, 'D2B792')
+    view.tabs = {}
+    for i, tab in ipairs(TABS) do
+        local item = text_button(view, root, 'tab_' .. tab, 293 + (i - 1) * 134, 892, 131, 78, '', 22, 'bronze')
+        Style.icon(item.btn, 31, 39, 40).set('ui_tab_' .. tab)
+        item.label.node:set_ui_size(78, 40)
+        item.label.node:set_pos(86, 39)
+        item.label.set(TAB_LABELS[tab])
+        item.badge = Style.text(item.btn, 116, 62, 26, 22, '', 16, 'FF8A7A', '中')
+        view.tabs[tab] = item
     end
-    return root_path() .. '.' .. rel
+    view.level = Style.text(root, 1482, 915, 250, 26, '', 18, 'FFDD91')
+    view.exp = Style.bar(root, 1482, 895, 250, 8, 'E3A94A')
+    Style.icon(root, 1371, 871, 28).set('ui_cash')
+    view.cash = Style.text(root, 1502, 871, 220, 28, '', 21, 'F4E9D2')
 end
 
-local function get_node(player, rel)
-    if not player then return nil end
-    local st = ui_state[player:get_id()]
-    local key = rel or ''
-    if st and st.nodes and st.nodes[key] then
-        return st.nodes[key]
+local function build_left(view, root)
+    Style.frame(root, 148, 740, 288, 116)
+    view.team = Style.text(root, 151, 766, 256, 28, '', 18, 'FFE1A7')
+    view.wait = Style.text(root, 151, 737, 256, 28, '', 16, 'FFC362')
+    view.seed = Style.text(root, 151, 709, 256, 24, '', 14, Style.DIM)
+    view.groups, view.tools = {}, {}
+    for i = 1, MAX_GROUPS do
+        view.groups[i] = text_button(view, root, 'group_' .. i, 148, 646 - (i - 1) * 58, 284, 52, '', 19)
     end
-    local ok, node = pcall(y3.ui.get_ui, player, child_path(key))
-    if ok and node then
-        return node
+    for i = 1, MAX_TOOLS do
+        view.tools[i] = text_button(view, root, 'tool_' .. i, 148, 316 - (i - 1) * 50, 284, 44, '', 17, 'bronze')
     end
-    return nil
 end
 
-local function safe_style(fn)
-    pcall(fn)
+local function build_operator(view, root)
+    Style.frame(root, 1488, 488, 258, 624)
+    Style.art(root, 1488, 755, 244, 72, Art.get('bronze'))
+    Style.label(root, 1488, 755, 224, 42, '出战干员', 22, 'FFDB92', '中')
+    Style.rect(root, 1488, 582, 162, 244, '987247')
+    view.portrait = Style.art(root, 1488, 582, 156, 238, Art.get('assault'))
+    view.operator = Style.text(root, 1488, 433, 235, 30, '', 19, 'FFE2AD', '中')
+    view.skill_icon = Style.icon(root, 1400, 392, 42)
+    view.skill = Style.text(root, 1510, 392, 164, 44, '', 15, '8EDCCB')
+    Style.rect(root, 1488, 360, 208, 2, '644F39')
+    view.record = {}
+    for i = 1, 5 do
+        local y = 334 - (i - 1) * 32
+        view.record[i] = { name = Style.text(root, 1434, y, 100, 26, '', 16, Style.DIM), value = Style.text(root, 1532, y, 120, 26, '', 17, 'F4E9D2', '右') }
+    end
 end
 
----当 Y3 编辑器里尚未手摆 deadzone_lobby 时，用 y3.ui 动态生成一套可直接点击的营地大厅界面
----@param player Player
----@param st table
-local function ensure_fallback_ui(player, st)
-    if st.nodes then
-        return
+local function build_deploy(view, page)
+    view.maps = {}
+    for id, cfg in ipairs(MapsRoster.LIST) do
+        local btn = page:create_child('按钮')
+        btn:set_ui_size(326, 158)
+        btn:set_pos(164, 431 - (id - 1) * 175)
+        local card = { border = Style.rect(btn, 163, 79, 326, 158, '635448') }
+        Style.art(btn, 163, 105, 318, 98, Art.get(ZONE_ART[id]))
+        Style.rect(btn, 163, 40, 318, 72, '211C19')
+        Style.label(btn, 114, 57, 192, 32, city_name(cfg), 23, 'FFE5A7')
+        card.status = Style.text(btn, 251, 57, 118, 30, '', 16, 'FFF2D2', '右')
+        card.detail = Style.text(btn, 164, 24, 292, 26, '', 15, 'E3D3BD')
+        card.lock = Style.icon(btn, 163, 108, 54)
+        view.maps[id] = card
+        view.nodes['map_' .. id] = btn
     end
-    local found, editor_root = pcall(y3.ui.get_ui, player, root_path())
-    if found and editor_root then
-        return
+    view.mission = Style.text(page, 646, 487, 560, 34, '', 26, 'FFCA6F')
+    view.brief = Style.text(page, 646, 456, 560, 26, '', 16, 'F2E8D5')
+    view.chips = {}
+    for i, icon in ipairs({ 'ui_clock', 'ui_extract', 'ui_warning', 'ui_cash' }) do
+        local x = 372 + (i - 1) * 142
+        Style.rect(page, x + 59, 416, 136, 40, '26211D')
+        Style.icon(page, x + 10, 416, 30).set(icon)
+        view.chips[i] = Style.text(page, x + 78, 416, 98, 36, '', 14, 'F2E8D5')
     end
-    local canvas = nil
-    for _, name in ipairs(CANVAS_CANDIDATES) do
-        local ok, node = pcall(y3.ui.get_ui, player, name)
-        if ok and node and node.create_child then
-            canvas = node
-            break
-        end
+    Style.label(page, 646, 376, 560, 24, '可能出现的街区    每局抽一种，再裁切旋转', 15, 'DFBD86')
+    view.blocks = {}
+    for i = 1, 4 do
+        local x = 420 + (i - 1) * 142
+        view.blocks[i] = { icon = Style.icon(page, x, 306, 104), name = Style.text(page, x, 242, 130, 22, '', 15, 'E3D3BD', '中') }
     end
+    view.modes = {}
+    for i, mode in ipairs(MODES) do
+        local item = text_button(view, page, 'mode_' .. mode, 460 + (i - 1) * 189, 192, 184, 58, '', 18)
+        item.label.node:set_pos(92, 38)
+        item.label.node:set_ui_size(176, 26)
+        item.label.set(MODE_LABELS[mode])
+        item.hint = Style.text(item.btn, 92, 16, 176, 20, '', 13, 'F5EEDF', '中')
+        view.modes[mode] = item
+    end
+    view.kit_note = Style.text(page, 646, 142, 560, 24, '', 15, 'DFBD86')
+    view.kit = {}
+    for i = 1, KIT_SLOTS do
+        local x = 390 + (i - 1) * 47
+        Style.rect(page, x, 104, 45, 45, '26211D')
+        view.kit[i] = { icon = Style.icon(page, x, 104, 42), count = Style.text(page, x + 4, 88, 36, 18, '', 13, 'FFE9A8', '右') }
+    end
+    view.advice = Style.text(page, 646, 44, 560, 56, '', 15, Style.GOOD, '左', '上')
+end
+
+local function build_grid(view, page)
+    view.cells = {}
+    for i = 1, PER_PAGE do
+        local x = 74 + (i - 1) % COLS * 150
+        local y = 434 - (i - 1) // COLS * 152
+        local glow = Style.rect(page, x, y, 146, 148, 'FFBE42')
+        local btn = page:create_child('按钮')
+        btn:set_ui_size(140, 142)
+        btn:set_pos(x, y)
+        Style.art(btn, 70, 71, 141, 143, Art.get('steel'))
+        Style.rect(btn, 70, 26, 136, 48, '1A1715', 82)
+        view.cells[i] = {
+            btn = btn, glow = glow, icon = Style.icon(btn, 70, 94, 80), edge = Style.rect(btn, 70, 3, 136, 4, 'D6DCE5'),
+            name = Style.text(btn, 70, 38, 134, 22, '', 15, Style.TEXT, '中'), tag = Style.text(btn, 70, 18, 134, 20, '', 14, Style.DIM, '中'),
+            bar = Style.bar(btn, 70, 53, 120, 5, '8EE0B4'), mark = Style.icon(btn, 122, 124, 26),
+        }
+        view.nodes['cell_' .. i] = btn
+    end
+    view.empty = Style.text(page, 300, 300, 560, 120, '', 19, Style.DIM, '中')
+    view.prev = text_button(view, page, 'prev', 214, 27, 100, 36, '上一页', 16)
+    view.next = text_button(view, page, 'next', 386, 27, 100, 36, '下一页', 16)
+    view.page_no = Style.text(page, 300, 27, 70, 30, '', 16, Style.DIM, '中')
+
+    local panel = Style.box(page, 775, 255, 326, 506)
+    view.panel = panel
+    Style.rect(panel, 163, 253, 326, 506, '26211D')
+    view.d_edge = Style.rect(panel, 163, 504, 326, 4, 'D6DCE5')
+    view.d_icon = Style.icon(panel, 62, 444, 104)
+    view.d_title = Style.text(panel, 220, 466, 196, 54, '', 19, 'FFE2AD')
+    view.d_sub = Style.text(panel, 220, 417, 196, 40, '', 14, Style.DIM)
+    view.d_body = Style.text(panel, 163, 286, 302, 206, '', 15, Style.TEXT, '左', '上')
+    view.d_stats = {}
+    for i = 1, MAX_STATS do
+        local y = 176 - (i - 1) * 20
+        view.d_stats[i] = { name = Style.text(panel, 50, y, 76, 20, '', 14, Style.DIM), bar = Style.bar(panel, 157, y, 130, 8, 'E3A94A'),
+            value = Style.text(panel, 272, y, 88, 20, '', 14, Style.TEXT, '右') }
+    end
+    view.acts = { text_button(view, panel, 'act_1', 163, 62, 302, 46, '', 18), text_button(view, panel, 'act_2', 163, 20, 302, 32, '', 15) }
+end
+
+local function build(player)
+    local canvas, w, h = Style.canvas(player)
     if not canvas then
+        return nil
+    end
+    local view = { nodes = {} }
+    local cover = Style.rect(canvas, w / 2, h / 2, w + 8, h + 8, '091219')
+    if cover.set_intercepts_operations then cover:set_intercepts_operations(true) end
+    Style.texture(cover, Art.get('harbor'))
+    local root = Style.box(cover, w / 2 + 4, h / 2 + 4, 1620, 940)
+    Style.fit(root, math.min(1, w / 1660, h / 1000))
+    view.cover = cover
+    build_top(view, root)
+    build_left(view, root)
+    Style.frame(root, 840, 488, 998, 624)
+    Style.art(root, 840, 755, 980, 72, Art.get('bronze'))
+    view.section = Style.text(root, 561, 755, 360, 52, '', 27, 'FFDB92')
+    view.note = Style.text(root, 1050, 755, 490, 40, '', 18, 'F4E9D2', '右')
+    build_operator(view, root)
+    view.deploy = Style.box(root, 840, 462, 940, 510)
+    build_deploy(view, view.deploy)
+    view.grid = Style.box(root, 840, 462, 940, 510)
+    build_grid(view, view.grid)
+    view.ready = text_button(view, root, 'ready', 840, 86, 340, 92, '准备出发', 31, 'bronze')
+    view.toast_back = Style.rect(root, 330, 86, 652, 88, '0E1114', 78)
+    view.toast = Style.text(root, 330, 86, 620, 84, '', 17, 'FFE1A7')
+    Style.rect(root, 1320, 86, 600, 44, '0E1114', 78)
+    view.kit_hint = Style.text(root, 1320, 86, 570, 40, '', 16, 'E8D8BC', '中')
+    view.toast_back:set_visible(false)
+    return view
+end
+
+-- ============================================================================
+-- 刷新
+-- ============================================================================
+
+local function show(node, on)
+    node:set_visible(on)
+end
+
+local function current_group(screen)
+    local groups = PAGES[screen.tab].groups
+    return groups[screen.group[screen.tab] or 1].id
+end
+
+local function refresh_frame(p, screen, view)
+    local prof = p.profile
+    local level, title = ModesAndPerks.calc_map_level(prof.map_exp)
+    local floor, goal = 0, nil
+    for _, lv in ipairs({ 1, 2, 3, 5, 8, 12 }) do
+        local need = ModesAndPerks.MAP_LEVEL_REWARDS[lv].exp_req
+        if prof.map_exp >= need then
+            floor = need
+        elseif not goal then
+            goal = need
+        end
+    end
+    view.level.set(string.format('Lv.%d  %s   %s', level, title, goal and prof.map_exp .. '/' .. goal or '满级'))
+    view.exp.set(goal and (prof.map_exp - floor) / (goal - floor) or 1)
+    view.cash.set(Style.money(prof.cash))
+
+    local ready, total, waiting = 0, 0, {}
+    for id, member in y3.util.sortPairs(State.players) do
+        if not member.left then
+            if not member.offline then total = total + 1 end
+            if State.lobby_ready[id] then
+                ready = ready + 1
+            else
+                waiting[#waiting + 1] = 'P' .. id .. (member.offline and '掉线' or '')
+            end
+        end
+    end
+    view.team.set(string.format('小队准备  %d / %d    队长 P%d', ready, total, State.leader or 1))
+    view.wait.set(#waiting > 0 and '等待  ' .. table.concat(waiting, '  ') or '全员就绪')
+    view.seed.set(Seeds.requested and 'SEED ' .. Seeds.requested .. (Seeds.locked and '（物资锁定）' or '') or '城市随机生成，-seed 可重现')
+    local is_ready = State.lobby_ready[p.player_id] == true
+    view.ready.label.set(is_ready and '取消准备' or '准备出发')
+    view.ready.tint(not is_ready)
+
+    local claimable = Missions.claimable(prof)
+    for _, tab in ipairs(TABS) do
+        view.tabs[tab].tint(tab == screen.tab)
+        view.tabs[tab].badge.set(tab == 'tasks' and claimable > 0 and tostring(claimable) or '')
+    end
+
+    local c = MetaUnlocks.get_character(prof.selected_char)
+    if screen.portrait ~= c.id then
+        screen.portrait = c.id
+        Style.texture(view.portrait, Art.get(c.id))
+    end
+    view.operator.set(c.name)
+    view.skill_icon.set('skill_' .. c.skill.id, c.skill.name, c.rarity)
+    view.skill.set(c.skill.name .. '\n[C]  冷却 ' .. c.skill.cooldown .. ' 秒')
+    local played = math.max(1, prof.raids_played)
+    for i, row in ipairs({ { '成功撤离', prof.raids_won .. ' / ' .. prof.raids_played }, { '撤离率', prof.raids_won * 100 // played .. '%' },
+        { '累计击杀', tostring(prof.total_kills) }, { '单局最高', Style.money(prof.best_single_loot or 0) }, { '无尽最高波', tostring(prof.best_endless_wave or 0) } }) do
+        view.record[i].name.set(row[1])
+        view.record[i].value.set(row[2])
+    end
+end
+
+local MECHANIC = { '无特殊机关', '先合上配电箱', '夺取电源密钥' }
+
+local function refresh_deploy(p, view)
+    local prof, cfg = p.profile, MapsRoster.get(State.current_map_id)
+    local is_leader = p.player_id == State.leader
+    for id, card_cfg in ipairs(MapsRoster.LIST) do
+        local card = view.maps[id]
+        local selected, unlocked = State.current_map_id == id, MapsRoster.is_unlocked(prof, id)
+        local detail = string.format('%s   /   成功撤离 %d 次', card_cfg.difficulty.name, prof.map_extracts[tostring(id)] or 0)
+        if not unlocked then
+            local rule = card_cfg.unlock_rule
+            detail = string.format('图%d 撤离 %d/%d', rule.prev_map_id, prof.map_extracts[tostring(rule.prev_map_id)] or 0, rule.min_extracts)
+                .. (rule.min_cash > 0 and '   或资金 ' .. Style.money(rule.min_cash) or '')
+        end
+        card.status.set(selected and '已选中' or unlocked and '可进入' or '未解锁', selected and 'FFCC74' or unlocked and '81E0C5' or 'BFCCD3')
+        card.detail.set(detail)
+        card.border:set_image_color_hex(selected and 'FFBE42' or '635448', 100)
+        if unlocked then card.lock.hide() else card.lock.set('ui_lock') end
+        view.nodes['map_' .. id]:set_button_enable(is_leader)
+    end
+    local rules, diff = cfg.rules, cfg.difficulty
+    view.mission.set(city_name(cfg) .. '    ' .. diff.name)
+    view.brief.set(Style.wrap(cfg.subtitle, 560, 16, 1))
+    local minutes = (ModesAndPerks.MODES[State.game_mode_id].override_end or rules.deadline_sec) // 60
+    view.chips[1].set(State.game_mode_id == 'endless_hold' and '不限时' or minutes .. ' 分钟\n城陷')
+    view.chips[2].set(#cfg.extraction_ids .. ' 个\n撤离点')
+    view.chips[3].set(Style.wrap(MECHANIC[cfg.id], 98, 14))
+    view.chips[4].set(prof.first_clears[tostring(cfg.id)] and '物资倍率\n×' .. string.format('%.2f', diff.loot_mult) or '首通奖励\n' .. Style.money(diff.first_clear_cash))
+    for i, slot in ipairs(view.blocks) do
+        local key = cfg.skeletons[i]
+        if key then
+            slot.icon.set('city_' .. key, BLOCK_NAMES[key], 'rare')
+        else
+            slot.icon.hide()
+        end
+        slot.name.set(key and BLOCK_NAMES[key] or '')
+    end
+    local hints = { standard = '搜物资，' .. rules.deadline_sec // 60 .. ' 分钟内撤离', blitz = '搜箱更快，15 分钟', endless_hold = '每 5 波可以撤离' }
+    for _, mode in ipairs(MODES) do
+        local item, selected = view.modes[mode], State.game_mode_id == mode
+        item.tint(selected)
+        item.hint.set(hints[mode], selected and Style.INK or 'F5EEDF')
+        item.enable(is_leader)
+    end
+
+    -- 随身整备：同类合并计数
+    local kit, by_key = {}, {}
+    local function put(kind, id, n)
+        local key = kind .. id
+        if not by_key[key] then
+            by_key[key] = { item = { kind = kind, id = id }, n = 0 }
+            kit[#kit + 1] = by_key[key]
+        end
+        by_key[key].n = by_key[key].n + n
+    end
+    for slot = 1, 2 do
+        if p.weapons[slot] then put('weapon', p.weapons[slot].weapon_id, 1) end
+    end
+    if p.armor then put('armor', p.armor.id, 1) end
+    for id, n in y3.util.sortPairs(p.throwables) do
+        if n > 0 then put('throwable', id, n) end
+    end
+    for _, item in ipairs(p.bag) do put(item.kind, item.id, 1) end
+    view.kit_note.set(string.format('随身整备    背包 %d/%d 格    安全箱 %d 格', #p.bag, p.bag_limit, p.safe_limit))
+    for i, slot in ipairs(view.kit) do
+        local one = kit[i]
+        if one then
+            local info = ItemInfo.of(one.item)
+            slot.icon.set(info.icon, info.name, info.rarity)
+        else
+            slot.icon.hide()
+        end
+        slot.count.set(one and one.n > 1 and '×' .. one.n or '')
+    end
+
+    -- 出发前值得提醒的事，最多两条
+    local tips, forts = {}, 0
+    for _, item in ipairs(prof.stash_items) do forts = forts + (item.kind == 'fort' and 1 or 0) end
+    if forts > 0 and #p.bag < p.bag_limit then tips[#tips + 1] = '仓库里还有 ' .. forts .. ' 件工事没带，仓库页可以一键带上。' end
+    if Missions.claimable(prof) > 0 then tips[#tips + 1] = '有任务奖励可以领取。' end
+    if not p.weapons[2] or p.weapons[2].loan then tips[#tips + 1] = '副武器是营地借的，撤离后不归你，去军需处看看。' end
+    if #tips == 0 then tips[1] = '装备齐全，可以出发。' end
+    view.advice.set(table.concat(tips, '\n', 1, math.min(2, #tips)))
+end
+
+local function refresh_detail(p, screen, view, entry)
+    show(view.panel, entry ~= nil)
+    screen.actions = {}
+    if not entry then
         return
     end
-
-    local nodes = {}
-    local W, H = 1620, 940
-    local cx, cy = 960, 540
-    safe_style(function()
-        local cw = canvas:get_width()
-        local ch = canvas:get_height()
-        if cw and cw >= 800 then cx = cw / 2 end
-        if ch and ch >= 600 then cy = ch / 2 end
-    end)
-
-    local cover = Style.rect(canvas,cx,cy,cx*2+8,cy*2+8,'091219')
-    if cover.set_intercepts_operations then cover:set_intercepts_operations(true) end
-    Style.texture(cover,Art.harbor)
-    local root = cover:create_child('空节点')
-    root:set_ui_size(W,H)
-    root:set_pos(cx+4,cy+4)
-    local scale = math.min(1,cx*2/1660,cy*2/1000)
-    if scale < 1 and root.set_widget_relative_scale then root:set_widget_relative_scale(scale,scale) end
-    nodes[''] = cover
-    local rect = Style.rect
-    local function add_label(parent, rel, x, y, w, h, text, size, hex)
-        local lbl = parent:create_child('文本')
-        safe_style(function()
-            lbl:set_ui_size(w, h)
-            lbl:set_pos(x, y)
-            lbl:set_font_size(size or 16)
-            lbl:set_text_color_hex(hex or 'E2E8F0', 100)
-            lbl:set_text(text or '')
-        end)
-        Style.align(lbl, '左')
-        if rel then
-            nodes[rel] = lbl
-        end
-        return lbl
+    local d = entry.detail()
+    view.d_edge:set_image_color_hex(Style.rarity_hex(d.rarity), 100)
+    view.d_icon.set(d.icon, d.title, d.rarity)
+    view.d_title.set(Style.wrap(d.title, 196, 19, 2))
+    view.d_sub.set(Style.wrap(d.sub or '', 196, 14, 2), Style.rarity_hex(d.rarity))
+    local body = {}
+    if d.desc and d.desc ~= '' then body[1] = Style.wrap(d.desc, 300, 15) end
+    for _, line in ipairs(d.lines or {}) do body[#body + 1] = Style.wrap(line, 300, 15) end
+    view.d_body.set(table.concat(body, '\n'))
+    for i, row in ipairs(view.d_stats) do
+        local stat = d.stats and d.stats[i]
+        row.name.set(stat and stat[1] or '')
+        row.value.set(stat and stat[3] or '')
+        row.bar.show(stat ~= nil)
+        if stat then row.bar.set(stat[2]) end
     end
-
-    local function button(parent,rel,x,y,w,h,color)
-        local btn = parent:create_child('按钮')
-        btn:set_ui_size(w,h)
-        btn:set_pos(x,y)
-        nodes[rel] = btn
-        nodes[rel .. '.skin'] = Style.skin(btn,w,h,color)
-        Style.texture(nodes[rel .. '.skin'],color=='1E293B' and Art.steel or Art.bronze)
-        return btn
-    end
-
-    local function add_btn(parent,rel,x,y,w,h,text,bg,fg)
-        local btn = button(parent,rel,x,y,w,h,bg)
-        local lbl = add_label(btn,rel .. '.txt',w/2,h/2,w-8,h-2,text or '',
-            rel=='btn_ready' and 31 or (rel:find('btn_tab_') and 23 or 16),fg or 'F4F6F3')
-        Style.align(lbl)
-        return btn,lbl
-    end
-
-    local function add_page(rel)
-        local page = root:create_child('空节点')
-        safe_style(function()
-            page:set_ui_size(940,510)
-            page:set_pos(840, 462)
-        end)
-        nodes[rel] = page
-        return page
-    end
-
-    Style.art(root,810,892,1620,94,Art.steel)
-    add_label(root,nil,160,898,240,48,'死城撤离',36,'FFDC92')
-    add_label(root,nil,160,866,236,22,'D E A D Z O N E     /     01',14,'D2B792')
-    for i,tab in ipairs(TABS) do
-        add_btn(root,'btn_tab_' .. tab,333+(i-1)*174,892,172,78,TAB_LABELS[tab])
-    end
-    Style.align(add_label(root,'txt_header',1450,892,266,68,'',20,'FFDD91'))
-    Style.frame(root,148,740,288,116)
-    add_label(root,'txt_team',151,760,256,32,'',19,'FFE1A7')
-    add_label(root,'txt_wait',151,719,256,32,'',17,'FFC362')
-    Style.frame(root,840,488,998,624)
-    Style.art(root,840,755,980,72,Art.bronze)
-    add_label(root,'section',561,755,360,52,'',27,'FFDB92')
-    Style.align(add_label(root,'txt_pick',1050,755,490,40,'',20,'F4E9D2'),'右')
-    Style.frame(root,1488,488,258,624)
-    Style.art(root,1488,755,244,72,Art.bronze)
-    Style.align(add_label(root,nil,1488,755,224,42,'出战干员',22,'FFDB92'))
-    rect(root,1488,582,162,244,'987247')
-    nodes.portrait = Style.art(root,1488,582,156,238,Art.assault)
-    Style.align(add_label(root,'operator',1488,431,235,36,'',21,'FFE2AD'))
-    Style.align(add_label(root,'skill',1488,394,235,28,'',17,'8EDCCB'))
-    rect(root,1488,366,208,2,'644F39')
-    add_label(root,'record',1488,277,208,146,'',18,'E4D9C7')
-    add_btn(root,'btn_ready',840,86,340,92,'准备出发','F3BA58','14212B')
-
-    local PW,PH = 940,510
-    local p_deploy = add_page('page_deploy')
-    for id,cfg in ipairs(MapsRoster.LIST) do
-        local key = 'page_deploy.btn_map_' .. id
-        local card = button(p_deploy,key,164,431-(id-1)*175,326,158,'1E293B')
-        nodes[key .. '.skin'] = rect(card,163,79,326,158,'635448')
-        Style.art(card,163,105,318,98,({Art.zone1,Art.zone2,Art.zone3})[id])
-        rect(card,163,46,318,84,'211C19')
-        add_label(card,key .. '.txt',114,62,192,36,city_name(cfg),24,'FFE5A7')
-        Style.align(add_label(card,key .. '.status',251,62,108,30,'',17,'FFF2D2'),'右')
-        add_label(card,key .. '.detail',164,25,290,28,'',16,'E3D3BD')
-    end
-    local function intel(key,y,text,size,color)
-        add_label(p_deploy,key,655,y,560,36,text,size,color)
-    end
-    intel('mission',482,'',30,'FFCA6F')
-    intel('brief',435,'',19,'F2E8D5')
-    intel('reward',396,'',18,'9FD8CD')
-    rect(p_deploy,652,364,564,2,'624730')
-    intel(nil,331,'行动模式    /    队长选择，全队均须解锁战区',18,'DFBD86')
-    for i,mode in ipairs(MODE_ORDER) do
-        local key = 'page_deploy.btn_mode_' .. mode
-        local btn = button(p_deploy,key,652,276-(i-1)*69,570,62,'334155')
-        add_label(btn,key .. '.txt',112,31,164,32,MODE_LABELS[mode],21,'FFE1AE')
-        add_label(btn,key .. '.hint',307,31,274,32,'',17,'F5EEDF')
-        Style.align(add_label(btn,key .. '.status',494,31,92,32,'',16,'FFE1AE'),'右')
-    end
-    intel(nil,74,'整备清单',18,'DFBD86')
-    intel('page_deploy.txt_deploy_info',31,'',16,'E8DDCA')
-
-    -- 2. 角色与背包页
-    local p_chars = add_page('page_chars')
-    add_label(p_chars, nil, 120, PH - 24, 220, 26, '出战角色（点击解锁/切换）', 15, 'DAB781')
-    for i, cid in ipairs(CHAR_ORDER) do
-        local col = (i - 1) % 4
-        local row = math.floor((i - 1) / 4)
-        local key = 'page_chars.btn_char_' .. cid
-        local card = button(p_chars,key,120+col*232,PH-116-row*145,224,138,'1E293B')
-        Style.art(card,45,69,74,122,Art[cid])
-        Style.align(add_label(card,key .. '.txt',152,69,134,118,'',17,'FFE3AB'))
-    end
-    add_label(p_chars, nil, 120, PH - 356, 220, 26, '战术背包（点击购买穿戴）', 15, 'DAB781')
-    for i, bid in ipairs(MetaUnlocks.BACKPACK_ORDER) do
-        local col = (i - 1) % 3
-        local row = math.floor((i - 1) / 3)
-        add_btn(p_chars, 'page_chars.btn_bag_' .. bid, 160 + col * 305, PH - 404 - row * 57, 290, 44, '', '1E293B')
-    end
-
-    -- 3. 天赋、避难所与枪械蓝图页
-    local p_talents = add_page('page_talents')
-    add_label(p_talents, nil, 110, PH - 20, 200, 24, '永久天赋', 15, 'DAB781')
-    for i, tid in ipairs(TALENT_ORDER) do
-        local col = (i - 1) % 3
-        local row = math.floor((i - 1) / 3)
-        add_btn(p_talents, 'page_talents.btn_talent_' .. tid, 158 + col * 308, PH - 56 - row * 46, 296, 38, '', '1E293B')
-    end
-    add_label(p_talents, nil, 110, PH - 156, 200, 24, '避难所扩容', 15, 'DAB781')
-    for i, uid in ipairs(HIDEOUT_ORDER) do
-        add_btn(p_talents, 'page_talents.btn_upgrade_' .. uid, 158 + (i - 1) * 308, PH - 192, 296, 38, '', '1E293B')
-    end
-    add_label(p_talents, nil, 110, PH - 242, 220, 24, '枪械蓝图（解锁/起装）', 15, 'DAB781')
-    for i, wid in ipairs(GUN_BP_ORDER) do
-        local col = (i - 1) % 4
-        local row = math.floor((i - 1) / 4)
-        add_btn(p_talents, 'page_talents.btn_gun_' .. wid, 120 + col * 232, PH - 300 - row * 78, 220, 68, '', '1E293B')
-    end
-
-    -- 4. 仓库页
-    local p_stash = add_page('page_stash')
-    add_label(p_stash, 'page_stash.txt_stash_summary', 260, PH - 28, 480, 30, '', 16, 'E2E8F0')
-    add_btn(p_stash, 'page_stash.btn_bring_all_forts', 630, PH - 28, 150, 34, '一键带出工事', '2563EB')
-    add_btn(p_stash, 'page_stash.btn_welfare', 800, PH - 28, 130, 34, '领取低保包', 'D97706')
-    for slot = 1, STASH_PAGE_SIZE do
-        local y = PH - 82 - (slot - 1) * 52
-        add_btn(p_stash, 'page_stash.btn_stash_bring_' .. slot, 360, y, 640, 42, '', '1E293B')
-        add_btn(p_stash, 'page_stash.btn_stash_sell_' .. slot, 800, y, 180, 42, '', '7F1D1D')
-    end
-    add_btn(p_stash, 'page_stash.btn_stash_prev', 360, 28, 140, 34, '上一页', '334155')
-    add_btn(p_stash, 'page_stash.btn_stash_next', 540, 28, 140, 34, '下一页', '334155')
-
-    -- 5. 远征基地页
-    local p_base = add_page('page_base')
-    add_label(p_base, 'page_base.txt_base_materials', PW / 2, PH - 28, PW - 40, 30, '', 16, 'FACC15')
-    for i, b in ipairs(ExpeditionCfg.buildings) do
-        local col = (i - 1) % 3
-        local row = math.floor((i - 1) / 3)
-        add_btn(p_base, 'page_base.btn_build_' .. b.id, 158 + col * 308, PH - 82 - row * 56, 296, 46, '', '1E293B')
-    end
-    add_btn(p_base, 'page_base.btn_craft_wall', 260, 62, 260, 46, '车间制造：防爆墙', '0F766E')
-    add_btn(p_base, 'page_base.btn_craft_turret', 620, 62, 260, 46, '车间制造：机枪炮台', '0F766E')
-
-    -- 6. 官方商城与战令页
-    local p_mall = add_page('page_mall')
-    add_label(p_mall, 'page_mall.txt_bp_summary', PW / 2, PH - 24, PW - 40, 28, '', 16, 'FACC15')
-    for i, sku_id in ipairs(PlatformStoreCfg.SKU_ORDER) do
-        local col,row = (i-1)%4,(i-1)//4
-        add_btn(p_mall,'page_mall.btn_sku_' .. sku_id,117+col*235,424-row*60,230,56,'','1E293B')
-    end
-    add_label(p_mall,'sku_detail',357,59,694,108,'',17,'F8E1B5')
-    add_btn(p_mall,'buy_sku',823,55,206,58,'查看购买','D97706')
-    st.nodes = nodes
-end
-
-local function set_text(player, rel, text)
-    local node = get_node(player, rel)
-    if node then
-        local st = ui_state[player:get_id()]
-        if st and st.nodes then
-            st.last_text = st.last_text or {}
-            if st.last_text[rel] == text then return end
-            st.last_text[rel] = text
-        end
-        pcall(function() node:set_text(text) end)
-    end
-end
-
-local function set_visible(player, rel, visible)
-    local node = get_node(player, rel)
-    if node then
-        pcall(function() node:set_visible(visible) end)
-    end
-end
-
-local function set_enabled(player, rel, enabled)
-    local node = get_node(player, rel)
-    if node then
-        pcall(function() node:set_button_enable(enabled) end)
-    end
-end
-
-local function bind_click(player, rel, handler)
-    local node = get_node(player, rel)
-    if not node then return end
-    pcall(function()
-        node:add_fast_event('左键-按下', function()
-            local pdata = State.get_player(player:get_id())
-            if pdata then
-                handler(pdata)
-            end
-        end)
-    end)
-end
-
-local function get_discount(prof)
-    local lv = ModesAndPerks.calc_map_level((prof and prof.map_exp) or 0)
-    return lv >= 5 and 0.90 or 1.0
-end
-
-local function count_ready()
-    local active = State.get_active_players()
-    local ready = 0
-    for _, p in ipairs(active) do
-        if State.lobby_ready[p.player_id] then
-            ready = ready + 1
+    for i, button in ipairs(view.acts) do
+        local act = d.actions[i]
+        show(button.btn, act ~= nil)
+        if act then
+            local key = screen.tab .. current_group(screen) .. tostring(entry.id) .. i
+            local asked = act.confirm and screen.confirm == key and y3.game.current_game_run_time() < screen.confirm_until
+            button.label.set(asked and '再点一次确认' or act.text)
+            button.tint(i == 1 and act.enabled == true, i == 1 and 'steel' or 'bronze')
+            button.enable(act.enabled == true)
+            screen.actions[i] = { act = act, key = key }
         end
     end
-    return ready, #active
 end
 
----切换当前页签（仅控制该玩家自己的页面显隐）
----@param pdata table
----@param tab_id string
-function LobbyUI.switch_tab(pdata, tab_id)
-    local st = get_state(pdata.player_id)
-    st.tab = tab_id
-    for _, id in ipairs(TABS) do
-        set_visible(pdata.player, 'page_' .. id, id == tab_id)
+local function refresh_grid(p, screen, view)
+    local page, group = PAGES[screen.tab], current_group(screen)
+    local entries = page.entries(p, group)
+    local where = screen.tab .. '.' .. group
+    local pages = math.max(1, math.ceil(#entries / PER_PAGE))
+    local at = math.max(1, math.min(screen.page[where] or 1, pages))
+    screen.page[where] = at
+    screen.shown = {}
+    local picked
+    for _, e in ipairs(entries) do
+        if e.id == screen.pick[where] then picked = e end
     end
-    LobbyUI.refresh_player(pdata)
+    picked = picked or entries[(at - 1) * PER_PAGE + 1]
+    for i, cell in ipairs(view.cells) do
+        local e = entries[(at - 1) * PER_PAGE + i]
+        show(cell.btn, e ~= nil)
+        show(cell.glow, e ~= nil and e == picked)
+        if e then
+            screen.shown[i] = { where = where, id = e.id }
+            cell.icon.set(e.icon, e.name, e.rarity)
+            cell.name.set(Style.wrap(e.name, 134, 15, 1))
+            cell.tag.set(Style.wrap(e.tag or '', 134, 14, 1), TONES[e.tone or 'dim'])
+            cell.edge:set_image_color_hex(Style.rarity_hex(e.rarity), 100)
+            cell.bar.show(e.progress ~= nil)
+            if e.progress then cell.bar.set(e.progress, e.progress >= 1 and 'E3A94A' or '8EE0B4') end
+            if e.mark then cell.mark.set('ui_' .. e.mark) else cell.mark.hide() end
+        end
+    end
+    local empty = page.empty
+    view.empty.set(#entries == 0 and (type(empty) == 'function' and empty(p, group) or empty or '这里还没有内容。') or '')
+    show(view.prev.btn, pages > 1)
+    show(view.next.btn, pages > 1)
+    view.prev.enable(at > 1)
+    view.next.enable(at < pages)
+    view.page_no.set(pages > 1 and at .. ' / ' .. pages or '')
+    refresh_detail(p, screen, view, picked)
 end
 
----刷新单个玩家的全部大厅 UI 文案与状态
 ---@param pdata table
 function LobbyUI.refresh_player(pdata)
-    if not pdata or pdata.left or pdata.offline or not pdata.player or State.started then
+    local screen = pdata and screens[pdata.player_id]
+    local view = screen and screen.view
+    if not view or pdata.left or pdata.offline or State.started then
         return
     end
-    local player = pdata.player
-    local prof = pdata.profile or {}
-    local st = get_state(pdata.player_id)
-    local disc = get_discount(prof)
-    local lv, title = ModesAndPerks.calc_map_level(prof.map_exp or 0)
-    local ready_cnt, total_cnt = count_ready()
-    local waiting = {}
-    for id,member in y3.util.sortPairs(State.players) do
-        if not member.left and not State.lobby_ready[id] then
-            waiting[#waiting + 1] = 'P' .. id .. (member.offline and '掉线' or '')
+    refresh_frame(pdata, screen, view)
+    local page = PAGES[screen.tab]
+    show(view.deploy, page == nil)
+    show(view.grid, page ~= nil)
+    local tools = page and page.tools and page.tools(pdata, current_group(screen)) or {}
+    screen.tools = tools
+    for i, item in ipairs(view.groups) do
+        local g = page and page.groups[i]
+        show(item.btn, g ~= nil)
+        if g then
+            item.label.set(g.name)
+            item.tint(g.id == current_group(screen))
         end
     end
-    local is_ready = State.lobby_ready[pdata.player_id] == true
-    local map_cfg = MapsRoster.get(State.current_map_id)
-
-    -- 顶栏总览与准备按钮
-    local function tint(key,active,normal)
-        if not st.nodes then return end
-        local id = active and Art.gold or normal or Art.bronze
-        st.texture = st.texture or {}
-        if st.texture[key]==id then return end
-        st.texture[key] = id
-        Style.texture(st.nodes[key .. '.skin'],id)
-        for _,field in ipairs({'.txt','.hint','.status'}) do
-            local label = st.nodes[key .. field]
-            if label then label:set_text_color_hex(active and '14212B' or 'FFE9C2',100) end
-        end
+    for i, item in ipairs(view.tools) do
+        show(item.btn, tools[i] ~= nil)
+        if tools[i] then item.label.set(tools[i].text) end
     end
-    set_text(player,'txt_header',string.format('Lv.%d   %s\n营地资金   $%d',lv,title,prof.cash or 0))
-    if st.nodes then
-        set_text(player,'txt_team',string.format('小队准备   %d / %d      队长  P%d',ready_cnt,total_cnt,State.leader or 1))
-        set_text(player,'txt_wait',#waiting > 0 and ('等待  ' .. table.concat(waiting,'  ')) or '全员就绪')
-        set_text(player,'txt_pick',city_name(map_cfg) .. '   /   ' .. MODE_LABELS[State.game_mode_id])
-    end
-    set_text(player,'btn_ready.txt',is_ready and '取消准备' or '准备出发')
-    tint('btn_ready',not is_ready)
-    if st.nodes then
-        set_text(player,'section',TAB_LABELS[st.tab])
-        set_text(player,'mission',map_cfg.name .. '    /    ' .. map_cfg.difficulty.name)
-        set_text(player,'brief',map_cfg.subtitle)
-        set_text(player,'reward',string.format('首次通关奖励   $%d       物资倍率   ×%.2f',map_cfg.difficulty.first_clear_cash,map_cfg.difficulty.loot_mult))
-        set_text(player,'record',string.format('累计击杀      %d\n\n成功撤离      %d / %d\n\n单局最高      $%d',
-            prof.total_kills or 0,prof.raids_won or 0,prof.raids_played or 0,prof.best_single_loot or 0))
-    end
-    for _,id in ipairs(TABS) do
-        set_visible(player,'page_' .. id,id==st.tab)
-        tint('btn_tab_' .. id,id==st.tab)
-    end
-
-    local progress = {}
-    for id,cfg in ipairs(MapsRoster.LIST) do
-        local key = 'page_deploy.btn_map_' .. id
-        local selected = State.current_map_id == id
-        local unlocked = MapsRoster.is_unlocked(prof,id)
-        local wins = (prof.map_extracts or {})[tostring(id)] or 0
-        local rule = cfg.unlock_rule
-        local detail = string.format('%s   /   成功撤离 %d 次',cfg.difficulty.name,wins)
-        if not unlocked then
-            local n = (prof.map_extracts or {})[tostring(rule.prev_map_id)] or 0
-            detail = string.format('图%d 撤离 %d/%d',rule.prev_map_id,n,rule.min_extracts)
-            if rule.min_cash > 0 then detail = detail .. '   或资金 $' .. rule.min_cash end
-        end
-        local status = selected and '已选中' or (unlocked and '可进入' or '未解锁')
-        progress[id] = city_name(cfg) .. '  ' .. detail
-        if st.nodes then
-            set_text(player,key .. '.status',status)
-            set_text(player,key .. '.detail',detail)
-            st.nodes[key .. '.status']:set_text_color_hex(selected and 'FFCC74' or (unlocked and '81E0C5' or 'BFCCD3'),100)
-            st.nodes[key .. '.skin']:set_image_color_hex(selected and 'FFBE42' or '635448',100)
-        else
-            set_text(player,key .. '.txt',status .. '  ' .. city_name(cfg))
-        end
-        set_enabled(player,key,pdata.player_id == State.leader)
-    end
-    local hints = {standard=string.format('搜集物资  /  %d 分钟',map_cfg.rules.deadline_sec // 60),
-        blitz='快速搜刮  /  15 分钟',endless_hold='守住阵地  /  每 5 波可撤离'}
-    for _,mode in ipairs(MODE_ORDER) do
-        local key = 'page_deploy.btn_mode_' .. mode
-        local selected = State.game_mode_id == mode
-        if st.nodes then
-            tint(key,selected,Art.steel)
-            set_text(player,key .. '.hint',hints[mode])
-            set_text(player,key .. '.status',selected and '已选中' or '')
-        else
-            set_text(player,key .. '.txt',(selected and '[已选] ' or '') .. MODE_LABELS[mode])
-        end
-        set_enabled(player,key,pdata.player_id == State.leader)
-    end
-    local bp = MetaUnlocks.get_backpack(prof.equipped_backpack or 'canvas_sling')
-    local ccfg = MetaUnlocks.get_character(prof.selected_char or 'assault')
-    if st.nodes then
-        if st.portrait ~= ccfg.id then
-            Style.texture(st.nodes.portrait,Art[ccfg.id])
-            st.portrait = ccfg.id
-        end
-        set_text(player,'operator',ccfg.name)
-        set_text(player,'skill',ccfg.skill.name .. '   /   ' .. ccfg.skill.cooldown .. ' 秒')
-    end
-    local info = string.format('出战   %s      /      %s   %d/%d 格      /      安全箱   %d 格',
-        ccfg.name,bp.name,#(pdata.bag or {}),pdata.bag_limit or 8,pdata.safe_limit or 2)
-    if not st.nodes then info = info .. '\n' .. table.concat(progress,'\n') end
-    set_text(player,'page_deploy.txt_deploy_info',info)
-
-    -- 2. 角色与背包页
-    for _, cid in ipairs(CHAR_ORDER) do
-        local ch = MetaUnlocks.CHARACTERS[cid]
-        local owned = (prof.unlocked_chars and prof.unlocked_chars[cid])
-            or PlatformStore.is_char_purchased(player, cid)
-        local tag = (prof.selected_char == cid) and '[出战中]'
-            or (owned and '[选择]' or string.format('[$%d]', math.floor(ch.unlock_cost * disc)))
-        tint('page_chars.btn_char_' .. cid,prof.selected_char==cid,Art.steel)
-        set_text(player, 'page_chars.btn_char_' .. cid .. '.txt', ch.name:gsub(' · ','\n') .. '\n' .. tag)
-    end
-    for _, bid in ipairs(MetaUnlocks.BACKPACK_ORDER) do
-        local b = MetaUnlocks.BACKPACKS[bid]
-        local tag = (prof.equipped_backpack == bid) and '[已穿戴]'
-            or (b.price <= 0 and '[免费]' or string.format('[$%d]', math.floor(b.price * disc)))
-        set_text(player, 'page_chars.btn_bag_' .. bid .. '.txt',
-            string.format('%s(%d格) %s', b.name, b.slots + (b.fort_extra_slots or 0), tag))
-    end
-
-    -- 3. 天赋、避难所与枪械蓝图页
-    for _, tid in ipairs(TALENT_ORDER) do
-        local t = MetaUnlocks.TALENTS[tid]
-        local cur = (prof.talents and prof.talents[tid]) or 0
-        local next_cost = MetaUnlocks.get_talent_cost(tid, cur)
-        local tail = next_cost and string.format('$%d', math.floor(next_cost * disc)) or 'MAX'
-        set_text(player, 'page_talents.btn_talent_' .. tid .. '.txt',
-            string.format('%s Lv.%d/%d (%s)', t.name, cur, t.max_lv, tail))
-    end
-    for _, uid in ipairs(HIDEOUT_ORDER) do
-        local u = ArmorAndThrowables.CAMP_SHOP.upgrades[uid]
-        local cur = 1
-        if uid == 'safe_box' then
-            cur = (prof.safe_slots >= 6) and 3 or ((prof.safe_slots >= 4) and 2 or 1)
-        elseif uid == 'tactical_rig' then
-            cur = prof.tactical_rig_level or 1
-        elseif uid == 'armory_bench' then
-            cur = prof.armory_level or 1
-        end
-        local nxt = u.levels[cur + 1]
-        local tail = nxt and string.format('$%d', math.floor(nxt.cost * disc)) or 'MAX'
-        set_text(player, 'page_talents.btn_upgrade_' .. uid .. '.txt',
-            string.format('%s Lv.%d (%s)', u.name:gsub('（.*）',''), cur, tail))
-    end
-    for _, wid in ipairs(GUN_BP_ORDER) do
-        local bp_cfg = MetaUnlocks.GUN_BLUEPRINTS[wid]
-        local wcfg = Weapons.get(wid)
-        local unlocked = prof.unlocked_guns and prof.unlocked_guns[wid]
-        local price = math.floor((unlocked and bp_cfg.buy_price or bp_cfg.unlock_cost) * disc)
-        local verb = unlocked and '购买' or '解锁'
-        set_text(player, 'page_talents.btn_gun_' .. wid .. '.txt',
-            string.format('%s\n%s  $%d', wcfg and wcfg.cn_name or wid, verb, price))
-    end
-
-    -- 4. 仓库页（分页展示）
-    local stash = prof.stash_items or {}
-    local stash_cap = PlatformStore.get_stash_limit(pdata)
-    local max_page = math.max(1, math.ceil(#stash / STASH_PAGE_SIZE))
-    st.stash_page = math.max(1, math.min(st.stash_page, max_page))
-    set_text(player, 'page_stash.txt_stash_summary', string.format(
-        '仓库 %d/%d 件 | 当前背包 %d/%d 格 | 第 %d/%d 页',
-        #stash, stash_cap, #(pdata.bag or {}), pdata.bag_limit or 8, st.stash_page, max_page
-    ))
-    local offset = (st.stash_page - 1) * STASH_PAGE_SIZE
-    for slot = 1, STASH_PAGE_SIZE do
-        local item = stash[offset + slot]
-        local bring_rel = 'page_stash.btn_stash_bring_' .. slot
-        local sell_rel = 'page_stash.btn_stash_sell_' .. slot
-        set_visible(player, bring_rel, item ~= nil)
-        set_visible(player, sell_rel, item ~= nil)
-        if item then
-            set_text(player, bring_rel .. '.txt', '带出：' .. InventorySystem.describe_item(item))
-            set_text(player, sell_rel .. '.txt', string.format('变现 $%d', item.value or 0))
-        end
-    end
-
-    -- 5. 远征基地页
-    local mats = prof.materials or { 0, 0, 0 }
-    set_text(player, 'page_base.txt_base_materials', string.format(
-        '废铁 %d | 电子元件 %d | 抗生素 %d', mats[1] or 0, mats[2] or 0, mats[3] or 0
-    ))
-    for _, b in ipairs(ExpeditionCfg.buildings) do
-        local built = prof.base and prof.base[b.id]
-        local status = built and '[已建]' or ('[$5000+' .. ExpeditionCfg.materials[b.mat] .. '×2]')
-        set_text(player, 'page_base.btn_build_' .. b.id .. '.txt', b.name .. ' ' .. status)
-    end
-
-    -- 6. Y3 商城与战令页
-    local has_bp = PlatformStore.has_sku(player, 'season_battlepass')
-    set_text(player, 'page_mall.txt_bp_summary', string.format(
-        '地图经验 %d | 赛季战令：%s',
-        prof.map_exp or 0, has_bp and '高级线已激活' or '免费线（购战令解锁双倍厚礼）'
-    ))
-    for _, sku_id in ipairs(PlatformStoreCfg.SKU_ORDER) do
-        local cfg = PlatformStoreCfg.SKUS[sku_id]
-        local owned, cnt = PlatformStore.has_sku(player, sku_id)
-        local tag = owned and (cfg.kind == 'consumable' and ('持有×' .. cnt) or '已拥有') or ('¥' .. cfg.price_rmb)
-        if st.nodes then
-            st.sku = st.sku or PlatformStoreCfg.SKU_ORDER[1]
-            tint('page_mall.btn_sku_' .. sku_id,st.sku==sku_id,Art.steel)
-            if st.sku==sku_id then
-                set_text(player,'sku_detail',cfg.name .. '   /   ' .. tag .. '\n' .. (cfg.desc or ''))
-                set_text(player,'buy_sku.txt',(cfg.store_key or 0)>0 and '前往购买' or '暂未上架')
-                set_enabled(player,'buy_sku',(cfg.store_key or 0)>0)
-            end
-        end
-        set_text(player, 'page_mall.btn_sku_' .. sku_id .. '.txt', string.format('%s\n%s', (cfg.name:gsub(' & .*','')), tag))
+    if page then
+        view.section.set(page.title)
+        view.note.set(page.note(pdata, current_group(screen)))
+        view.kit_hint.set('点格子查看详情，花钱的操作都在右侧按钮上')
+        refresh_grid(pdata, screen, view)
+    else
+        view.section.set('出征选图')
+        view.note.set(city_name(MapsRoster.get(State.current_map_id)) .. '   /   ' .. MODE_LABELS[State.game_mode_id])
+        view.kit_hint.set(pdata.player_id == State.leader and '你是队长，选好城市和模式，全员准备后立即出发' or '城市和模式由队长选择，备好装备后点准备')
+        refresh_deploy(pdata, view)
     end
 end
 
----为单个玩家绑定全部大厅按钮事件（幂等，只绑定一次）
+---切换页签，只影响这名玩家自己的界面
 ---@param pdata table
-function LobbyUI.bind_player(pdata)
-    if not pdata or not pdata.player then return end
-    local player = pdata.player
-    local st = get_state(pdata.player_id)
-    if st.bound then
+---@param tab string
+function LobbyUI.switch_tab(pdata, tab)
+    local screen = screens[pdata.player_id]
+    if screen then
+        screen.tab = tab
+        LobbyUI.refresh_player(pdata)
+    end
+end
+
+-- ============================================================================
+-- 事件
+-- ============================================================================
+
+local function press_action(p, screen, index)
+    local slot = screen.actions[index]
+    local act = slot and slot.act
+    if not act or not act.enabled or not act.run then
         return
     end
-    if EditorIDs.ui.hide_survivor_template then
-        for _,name in ipairs({'技能列表','HUD','游戏时间','游戏分数','label_1','升级三选一'}) do
-            pcall(function() y3.ui.get_ui(player,'Main.' .. name):set_visible(false) end)
-        end
+    local now = y3.game.current_game_run_time()
+    if act.confirm and not (screen.confirm == slot.key and now < screen.confirm_until) then
+        screen.confirm, screen.confirm_until = slot.key, now + CONFIRM_SEC
+        y3.ltimer.wait(CONFIRM_SEC + 0.05, function() LobbyUI.refresh_player(p) end)
+        return
     end
-    ensure_fallback_ui(player, st)
-    st.bound = true
+    screen.confirm = nil
+    act.run()
+end
 
-    -- 顶栏：准备按钮 + 6 个页签
-    bind_click(player, 'btn_ready', function(p)
-        if LobbyUI.on_toggle_ready then LobbyUI.on_toggle_ready(p) end
-    end)
-    for _, tab_id in ipairs(TABS) do
-        bind_click(player, 'btn_tab_' .. tab_id, function(p)
-            LobbyUI.switch_tab(p, tab_id)
-        end)
-    end
-
-    -- 1. 出征选图与模式
-    for map_id = 1, #MapsRoster.LIST do
-        bind_click(player, 'page_deploy.btn_map_' .. map_id, function(p)
-            if LobbyUI.on_select_map then LobbyUI.on_select_map(p, map_id) end
-            LobbyUI.refresh_all()
-        end)
-    end
-    for _, mode_id in ipairs(MODE_ORDER) do
-        bind_click(player, 'page_deploy.btn_mode_' .. mode_id, function(p)
-            if LobbyUI.on_select_mode then LobbyUI.on_select_mode(p, mode_id) end
-            LobbyUI.refresh_all()
-        end)
-    end
-
-    -- 2. 角色与背包
-    for _, cid in ipairs(CHAR_ORDER) do
-        bind_click(player, 'page_chars.btn_char_' .. cid, function(p)
-            if State.started then return end
-            LobbyMeta.unlock_character(p, cid)
-            LobbyUI.refresh_player(p)
-        end)
-    end
-    for _, bid in ipairs(MetaUnlocks.BACKPACK_ORDER) do
-        bind_click(player, 'page_chars.btn_bag_' .. bid, function(p)
-            if State.started then return end
-            LobbyMeta.buy_backpack(p, bid)
-            LobbyUI.refresh_player(p)
-        end)
-    end
-
-    -- 3. 天赋、避难所、枪械蓝图
-    for _, tid in ipairs(TALENT_ORDER) do
-        bind_click(player, 'page_talents.btn_talent_' .. tid, function(p)
-            if State.started then return end
-            LobbyMeta.upgrade_talent(p, tid)
-            LobbyUI.refresh_player(p)
-        end)
-    end
-    for _, uid in ipairs(HIDEOUT_ORDER) do
-        bind_click(player, 'page_talents.btn_upgrade_' .. uid, function(p)
-            if State.started then return end
-            CampShop.upgrade_hideout(p, uid)
-            LobbyUI.refresh_player(p)
-        end)
-    end
-    for _, wid in ipairs(GUN_BP_ORDER) do
-        bind_click(player, 'page_talents.btn_gun_' .. wid, function(p)
-            if State.started then return end
-            LobbyMeta.unlock_gun_blueprint(p, wid)
-            LobbyUI.refresh_player(p)
-        end)
-    end
-
-    -- 4. 仓库、低保与翻页
-    bind_click(player, 'page_stash.btn_bring_all_forts', function(p)
-        if State.started then return end
-        StashAndLoadout.bring_all_forts(p)
-        LobbyUI.refresh_player(p)
-    end)
-    bind_click(player, 'page_stash.btn_welfare', function(p)
-        if State.started then return end
-        CampShop.claim_welfare_kit(p)
-        LobbyUI.refresh_player(p)
-    end)
-    bind_click(player, 'page_stash.btn_stash_prev', function(p)
-        local s = get_state(p.player_id)
-        s.stash_page = math.max(1, s.stash_page - 1)
-        LobbyUI.refresh_player(p)
-    end)
-    bind_click(player, 'page_stash.btn_stash_next', function(p)
-        local s = get_state(p.player_id)
-        s.stash_page = s.stash_page + 1
-        LobbyUI.refresh_player(p)
-    end)
-    for slot = 1, STASH_PAGE_SIZE do
-        bind_click(player, 'page_stash.btn_stash_bring_' .. slot, function(p)
-            if State.started then return end
-            local idx = (get_state(p.player_id).stash_page - 1) * STASH_PAGE_SIZE + slot
-            StashAndLoadout.bring_item(p, idx)
-            LobbyUI.refresh_player(p)
-        end)
-        bind_click(player, 'page_stash.btn_stash_sell_' .. slot, function(p)
-            if State.started then return end
-            local idx = (get_state(p.player_id).stash_page - 1) * STASH_PAGE_SIZE + slot
-            StashAndLoadout.sell_item(p, idx)
-            LobbyUI.refresh_player(p)
-        end)
-    end
-
-    -- 5. 远征基地建造与制造
-    for _, b in ipairs(ExpeditionCfg.buildings) do
-        bind_click(player, 'page_base.btn_build_' .. b.id, function(p)
-            if State.started then return end
-            Base.build(p, b.id)
-            LobbyUI.refresh_player(p)
-        end)
-    end
-    bind_click(player, 'page_base.btn_craft_wall', function(p)
-        if State.started then return end
-        Base.craft(p, 'wall')
-        LobbyUI.refresh_player(p)
-    end)
-    bind_click(player, 'page_base.btn_craft_turret', function(p)
-        if State.started then return end
-        Base.craft(p, 'turret')
-        LobbyUI.refresh_player(p)
-    end)
-
-    if st.nodes then
-        bind_click(player,'buy_sku',function(p)
-            local cfg = PlatformStoreCfg.SKUS[st.sku]
-            if not State.started and cfg and (cfg.store_key or 0)>0 then
-                PlatformStore.request_buy(p,st.sku)
+local function bind(pdata, screen)
+    local pid = pdata.player_id
+    local function on(key, handler)
+        screen.view.nodes[key]:add_fast_event('左键-按下', function()
+            local p = State.get_player(pid)
+            if p and not p.left and not State.started then
+                handler(p)
+                LobbyUI.refresh_player(p)
             end
         end)
     end
-    -- 6. Y3 官方商城按钮
-    for _, sku_id in ipairs(PlatformStoreCfg.SKU_ORDER) do
-        bind_click(player, 'page_mall.btn_sku_' .. sku_id, function(p)
-            if st.nodes then st.sku = sku_id else PlatformStore.request_buy(p, sku_id) end
-            LobbyUI.refresh_player(p)
+    on('ready', function(p) if LobbyUI.on_toggle_ready then LobbyUI.on_toggle_ready(p) end end)
+    for _, tab in ipairs(TABS) do
+        on('tab_' .. tab, function() screen.tab = tab end)
+    end
+    for id in ipairs(MapsRoster.LIST) do
+        on('map_' .. id, function(p) if LobbyUI.on_select_map then LobbyUI.on_select_map(p, id) end end)
+    end
+    for _, mode in ipairs(MODES) do
+        on('mode_' .. mode, function(p) if LobbyUI.on_select_mode then LobbyUI.on_select_mode(p, mode) end end)
+    end
+    for i = 1, MAX_GROUPS do
+        on('group_' .. i, function() if PAGES[screen.tab] and PAGES[screen.tab].groups[i] then screen.group[screen.tab] = i end end)
+    end
+    for i = 1, MAX_TOOLS do
+        on('tool_' .. i, function() if screen.tools[i] then screen.tools[i].run() end end)
+    end
+    for i = 1, PER_PAGE do
+        on('cell_' .. i, function()
+            local cell = screen.shown[i]
+            if cell then screen.pick[cell.where], screen.confirm = cell.id, nil end
+        end)
+    end
+    local function turn(step)
+        return function()
+            local where = screen.tab .. '.' .. current_group(screen)
+            screen.page[where] = (screen.page[where] or 1) + step
+            screen.pick[where] = nil
+        end
+    end
+    on('prev', turn(-1))
+    on('next', turn(1))
+    on('act_1', function(p) press_action(p, screen, 1) end)
+    on('act_2', function(p) press_action(p, screen, 2) end)
+end
+
+---业务函数的提示同时显示在界面底部
+local function toast(player, msg)
+    local screen = screens[player:get_id()]
+    if screen and screen.view and not State.started then
+        screen.toast_id = (screen.toast_id or 0) + 1
+        local id = screen.toast_id
+        screen.view.toast.set(Style.wrap(Style.plain(msg), 610, 17, 3))
+        screen.view.toast_back:set_visible(true)
+        y3.ltimer.wait(TOAST_SEC, function()
+            if screen.toast_id == id and not State.started then
+                screen.view.toast.set('')
+                screen.view.toast_back:set_visible(false)
+            end
         end)
     end
 end
 
----开局整备期：绑定事件、显示大厅面板并刷新全部玩家
+---整备期：建好界面并显示给每名玩家
 function LobbyUI.show_all()
-    for _, pdata in y3.util.sortPairs(State.players) do
+    HudBridge.on_notify = toast
+    for pid, pdata in y3.util.sortPairs(State.players) do
         if not pdata.left and not pdata.offline then
-            LobbyUI.bind_player(pdata)
-            set_visible(pdata.player, '', true)
+            if not screens[pid] then
+                if EditorIDs.ui.hide_survivor_template then
+                    for _, name in ipairs({ '技能列表', 'HUD', '游戏时间', '游戏分数', 'label_1', '升级三选一' }) do
+                        pcall(function() y3.ui.get_ui(pdata.player, 'Main.' .. name):set_visible(false) end)
+                    end
+                end
+                local screen = { tab = 'deploy', group = {}, page = {}, pick = {}, shown = {}, tools = {}, actions = {} }
+                local ok, view = pcall(build, pdata.player)
+                if not ok then
+                    log.warn('大厅界面创建失败，可用聊天指令代替：' .. tostring(view))
+                elseif view then
+                    screen.view = view
+                    bind(pdata, screen)
+                end
+                screens[pid] = screen
+            end
+            if screens[pid].view then
+                screens[pid].view.cover:set_visible(true)
+            end
             LobbyUI.refresh_player(pdata)
         end
     end
 end
 
----刷新全部玩家的营地大厅内容
 function LobbyUI.refresh_all()
     for _, pdata in y3.util.sortPairs(State.players) do
         LobbyUI.refresh_player(pdata)
     end
 end
 
----出发开打时隐藏全部玩家的营地大厅面板
 function LobbyUI.hide_all()
-    for _, pdata in y3.util.sortPairs(State.players) do
-        set_visible(pdata.player, '', false)
+    for _, screen in y3.util.sortPairs(screens) do
+        if screen.view then
+            screen.view.cover:set_visible(false)
+        end
     end
+end
+
+---界面状态（离线预览和测试用）
+---@param pid integer
+---@return table?
+function LobbyUI.screen(pid)
+    return screens[pid]
 end
 
 return LobbyUI

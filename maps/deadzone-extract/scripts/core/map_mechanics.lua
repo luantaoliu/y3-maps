@@ -41,7 +41,7 @@ function MapMechanics.setup_for_current_map()
             local point = City.landmark_point(key)
             power_switches[idx] = {
                 point = point, idx = idx, activated = false,
-                unit = Assets.create_unit(y3.player.get_by_id(1), 'power_switch', point, 0),
+                unit = Assets.create_fixture(y3.player.get_by_id(1), 'power_switch', point, 0),
             }
         end
         HudBridge.broadcast(string.format(
@@ -82,6 +82,19 @@ local function flip(pdata, sw)
         HudBridge.display_name(pdata), sw.idx, State.power_switches_on, State.power_switches_req))
     if State.power_switches_on == State.power_switches_req then
         HudBridge.broadcast('|cFF4ADE80【供电恢复】现在可以前往撤离点按 X 呼叫列车！|r')
+    end
+end
+
+---@return string?
+function MapMechanics.prompt(pdata)
+    if State.power_switches_on >= State.power_switches_req then
+        return nil
+    end
+    local here = pdata.hero:get_point()
+    for _, sw in ipairs(power_switches) do
+        if not sw.activated and sw.point:get_distance_with(here) <= 360 then
+            return string.format('F 合上 %d 号配电箱（会引来尸群）', sw.idx)
+        end
     end
 end
 
@@ -220,7 +233,7 @@ end
 
 local function update_fog(pdata, rules, now)
     local here = pdata.hero:get_point()
-    if now < pdata.toxic_immune_end or City.block_at(here:get_x(), here:get_y()).district ~= rules.fog_district then
+    if now < pdata.toxic_immune_end or City.district_at(here:get_x(), here:get_y()) ~= rules.fog_district then
         return
     end
     local before = pdata.filter_left_sec

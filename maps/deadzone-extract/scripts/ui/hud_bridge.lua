@@ -16,6 +16,9 @@ local FxManager          = require(ROOT .. 'scripts.core.fx_manager')
 local Seeds              = require(ROOT .. 'scripts.core.seeds')
 
 local HudBridge = {}
+
+HudBridge.on_refresh = nil -- 局内界面接管每秒刷新
+HudBridge.on_notify  = nil -- 界面想自己显示提示时挂在这里
 local snapshots = {}
 
 ---获取带荣誉称号前缀的玩家显示名（如 【鎏金指挥官】玩家名）
@@ -39,6 +42,9 @@ end
 function HudBridge.notify(player, msg)
     if player then
         player:display_message(msg, false)
+        if HudBridge.on_notify then
+            HudBridge.on_notify(player, msg)
+        end
     end
 end
 
@@ -46,9 +52,7 @@ end
 ---@param msg string
 function HudBridge.broadcast(msg)
     for _, pdata in y3.util.sortPairs(State.players) do
-        if pdata.player then
-            pdata.player:display_message(msg, false)
-        end
+        HudBridge.notify(pdata.player, msg)
     end
     log.info('[Deadzone] ' .. msg)
 end

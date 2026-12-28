@@ -2,33 +2,21 @@
     整局浸泡：机器人在模拟环境里从出发打到结算
     ================================================================
     任何脚本报错、调用了不存在的接口、结束后仍在循环的音效都会让用例失败。
-    opts 字段：map, mode, players, seed, assets = 'zero'|'bound'|nil, chaos, tough, exit, extract_after
+    opts 字段：map, mode, players, seed, assets = 'zero'|'bound'|nil, chaos, tough, exit, extract_after, ui
       tough  机器人不会倒下，用来保证整条流程走完
       chaos  机器人乱按所有按键并使用调试指令，用来撞出边角状态
+      ui     带上真实界面跑，chaos 时还会乱点背包、地图和强化卡
 ]]
 
 local opts = ...
 math.randomseed(opts.seed)
 
 local Mock = require('tools.y3_mock')
-if opts.assets then
-    local ids = require('configs.editor_ids')
-    local n = 900
-    for _, cat in ipairs({ 'units', 'models', 'props', 'projectiles', 'vfx', 'sfx' }) do
-        for k, v in Mock.sorted(ids[cat]) do
-            n = n + 1
-            if opts.assets == 'bound' then
-                ids[cat][k] = v == 0 and n or v
-            elseif k ~= 'survivor_hero' then
-                ids[cat][k] = 0
-            end
-        end
-    end
-end
+Mock.bind_assets(opts.assets)
 
 local Balance = require('configs.game_balance')
 Balance.debug_commands = opts.chaos and true or false
-local M = Mock.install({ players = opts.players, physics = true })
+local M = Mock.install({ players = opts.players, physics = true, dynamic_ui = opts.ui })
 require('scripts.main')
 local State = require('scripts.core.state')
 local City = require('scripts.core.city')
@@ -55,6 +43,21 @@ local FORTS = { 'fuel_barrel_trap', 'portable_generator', 'turret_flamer', 'turr
 local GRENADES = { 'molotov', 'cryo_grenade', 'c4_charge', 'smoke_grenade', 'flashbang' }
 local CLASSES = { 'medic', 'demoman', 'scout', 'vanguard', 'marksman', 'turret_master', 'engineer', 'assault' }
 local KEYS = { 'V', 'B', 'C', 'G', 'J', 'U', 'L', 'K', 'M', 'SPACE', 'Q', 'R', 'T', 'E', 'Y', 'N', 'LSHIFT', 'Z', 'Z' }
+if opts.ui then
+    for _, key in ipairs({ 'TAB', 'KEY_1', 'TAB', 'KEY_3' }) do KEYS[#KEYS + 1] = key end
+end
+
+---把开着的面板上每个看得见的按钮轮流点一下
+local function poke(p, turn)
+    for _, name in ipairs({ 'raid_bag', 'tac_map', 'raid_ui' }) do
+        local view = require('scripts.ui.' .. name).view(p.player_id)
+        local keys = {}
+        for key, node in Mock.sorted(view and view.nodes or {}) do
+            if node.visible ~= false and node.enabled ~= false and key ~= 'back' and key ~= 'quit' then keys[#keys + 1] = key end
+        end
+        if #keys > 0 then view.nodes[keys[turn * 5 % #keys + 1]].click() end
+    end
+end
 
 local function chaos(p, sec)
     if sec ~= math.floor(sec) then
@@ -63,6 +66,7 @@ local function chaos(p, sec)
     local id = p.player_id
     local turn = sec // 1 + id * 7
     M.key(KEYS[turn % #KEYS + 1], id)
+    if opts.ui then poke(p, turn) end
     if turn % 9 == 0 then
         M.chat('-throw ' .. GRENADES[turn // 9 % #GRENADES + 1], id)
     elseif turn % 13 == 0 then
@@ -117,6 +121,12 @@ if not State.ended then
 end
 M.advance(10)
 assert(next(M.playing) == nil, '结算后仍有循环音效')
+if opts.ui then
+    for pid = 1, opts.players do
+        local view = require('scripts.ui.raid_ui').view(pid)
+        assert(view.box.visible and view.tally[1].node.text == tostring(State.players[pid].kills), '结算页没有显示')
+    end
+end
 
 local extracted, kills = 0, 0
 for _, p in Mock.sorted(State.players) do

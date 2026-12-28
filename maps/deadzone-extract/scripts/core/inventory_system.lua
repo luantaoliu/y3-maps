@@ -262,12 +262,13 @@ end
 
 ---使用背包中的医疗消耗品（绷带/急救箱，接入【战地军医】heal_mult 加成！）
 ---@param pdata table
+---@param id string? 指定用绷带还是急救箱，不填先用急救箱
 ---@return boolean
-function InventorySystem.use_medical(pdata)
+function InventorySystem.use_medical(pdata, id)
     if not State.ready(pdata) or Channel.is_busy(pdata) then
         return false
     end
-    local index = InventorySystem.find_consumable(pdata, 'medkit') or InventorySystem.find_consumable(pdata, 'bandage')
+    local index = InventorySystem.find_consumable(pdata, id or 'medkit') or InventorySystem.find_consumable(pdata, 'bandage')
     if not index then
         HudBridge.notify(pdata.player, '背包里没有绷带或急救箱！')
         return false

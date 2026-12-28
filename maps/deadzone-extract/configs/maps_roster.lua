@@ -46,6 +46,7 @@ MapsRoster.LIST = {
         substitutes  = { screamer = 'runner', tanker = 'boomer', spitter = 'riot' },
         wave_extra   = {},
 
+        skeletons    = { 'lilong', 'harbor', 'arcade' },  -- 街道骨架，见 configs/city_skeletons.lua
         -- 片区 → 风险层（决定刷怪上限与掉落表）
         risk         = { residential = 'green', downtown = 'green', civic = 'yellow', industrial = 'yellow', lab = 'red' },
         zones_enabled = { 'green', 'yellow', 'red' },
@@ -92,7 +93,7 @@ MapsRoster.LIST = {
 
         difficulty = {
             code = 'C2', name = '高压老兵',
-            zombie_hp_mult = 1.15, zombie_dmg_mult = 1.15, horde_mult = 1.20,  -- 港口靠尸群规模施压
+            zombie_hp_mult = 1.15, zombie_dmg_mult = 1.15, horde_mult = 1.35,  -- 港口的压力放在守点波次，路上反而松一些
             loot_mult = 1.25, red_mult = 1.40, exp_mult = 1.80,
             mutator_count = 1, mutator_pool = { 'heavy_patrol', 'arms_smuggling', 'shadow_hunters', 'tyrant_vanguard' },
             prep_bonus_sec = 0, special_cd_mult = 0.90, heat_decay_mult = 0.88,
@@ -106,6 +107,7 @@ MapsRoster.LIST = {
         substitutes  = { spitter = 'tanker' },
         wave_extra   = { tanker = { 0, 1, 2 } },
 
+        skeletons    = { 'harbor', 'hillside', 'arcade', 'terrace' },  -- 街道骨架，见 configs/city_skeletons.lua
         risk         = { residential = 'yellow', downtown = 'yellow', civic = 'yellow', industrial = 'red', lab = 'red' },
         zones_enabled = { 'yellow', 'red' },
         props        = { count = 50, pool = { { 'container', 32 }, { 'fuel_drum', 24 }, { 'transformer', 24 }, { 'alarm_car', 14 }, { 'wrecked_car', 8 } } },
@@ -166,6 +168,7 @@ MapsRoster.LIST = {
         substitutes  = {},
         wave_extra   = { spitter = { 1, 2, 3 }, tanker = { 0, 1, 1 } },
 
+        skeletons    = { 'baroque', 'avenue', 'hutong' },  -- 街道骨架，见 configs/city_skeletons.lua
         risk         = { residential = 'yellow', downtown = 'red', civic = 'red', industrial = 'red', lab = 'red' },
         zones_enabled = { 'yellow', 'red' },
         props        = { count = 52, pool = { { 'cryo_tank', 30 }, { 'gas_valve', 28 }, { 'hydrant', 22 }, { 'container', 12 }, { 'alarm_car', 10 } } },

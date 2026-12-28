@@ -19,11 +19,12 @@ local HudBridge       = require(ROOT .. 'scripts.ui.hud_bridge')
 local PlatformStore   = require(ROOT .. 'scripts.meta.platform_store')
 
 local Store = require(ROOT .. 'scripts.meta.profile_store')
+local Missions = require(ROOT .. 'scripts.meta.missions')
 local ArchiveSystem = {}
 
 local function default_profile()
     return {
-        version           = 5,
+        version           = 6,
         cash              = 3500,   -- 初始营地资金
         map_exp           = 0,      -- KK 平台地图累计经验（团灭也加，防挫败）
         safe_slots        = 2,      -- 初始安全箱 2 格（可升级至 6 格）
@@ -47,6 +48,11 @@ local function default_profile()
         map_extracts      = { ['1'] = 0, ['2'] = 0, ['3'] = 0 },
         stash_items       = {},     -- 【60格营地永久实物仓库】：防爆墙/炮台/枪械/护甲撤离原样囤这里！
         stash_guns        = { 'glock19' },
+        owned_backpacks   = { canvas_sling = true },
+        base              = {},     -- 设施编号 → 等级
+        materials         = { 0, 0, 0 },
+        counters          = {},     -- 任务与成就的累计计数，见 configs/missions.lua
+        achv              = {},     -- 成就编号 → 已领到第几档
     }
 end
 
@@ -63,7 +69,16 @@ local function migrate(data)
             end
         end
     end
-    data.version = 5
+    -- v5 → v6：设施从「建了没有」改为等级，背包可以囤多个，成就从旧的累计数据起步
+    data.base = data.base or {}
+    for id, built in y3.util.sortPairs(data.base) do
+        data.base[id] = built == true and 1 or tonumber(built) or nil
+    end
+    data.materials = data.materials or { 0, 0, 0 }
+    data.owned_backpacks = data.owned_backpacks or { canvas_sling = true, [data.equipped_backpack or 'canvas_sling'] = true }
+    data.counters = data.counters or { kills = data.total_kills or 0, raids = data.raids_played or 0, extracts = data.raids_won or 0 }
+    data.achv = data.achv or {}
+    data.version = 6
     return data
 end
 
@@ -85,6 +100,7 @@ function ArchiveSystem.load_profile(player)
             profile.first_clears[key] = true
         end
     end
+    Missions.roll_day(profile, PlatformStore.today())
     return profile
 end
 
@@ -161,6 +177,7 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
     end
 
     local city_win = extracted and State.game_mode_id ~= 'endless_hold'
+    local cargo_count = 0
     if extracted then
         if pdata.salvage then
             local m = profile.materials
@@ -208,6 +225,7 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
                 }
                 stored_to_stash = stored_to_stash + 1
             else
+                cargo_count = cargo_count + (item.kind == 'cargo' and 1 or 0)
                 gain_cash = gain_cash + math.floor((item.value or 0) * extract_mult * scav_mult * plat_cash_mult)
             end
         end
@@ -253,6 +271,7 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
             ))
         end
     end
+    Missions.settle(pdata, { extracted = extracted, cash = gain_cash, cargo = cargo_count })
     PlatformStore.sync_battlepass(pdata, old_exp)
     if new_lv > old_lv then
         HudBridge.notify(pdata.player, string.format(
@@ -262,7 +281,8 @@ function ArchiveSystem.settle_player(pdata, extracted, extract_mult)
     end
     pdata.result = {
         seconds = State.elapsed_sec, cash = profile.cash - before, exp = exp_gain,
-        items = #profile.stash_items - old_stash, saved = ArchiveSystem.save_profile(pdata.player, profile),
+        items = #profile.stash_items - old_stash, level = new_lv, old_exp = old_exp, tally = pdata.tally,
+        claimable = Missions.claimable(profile), saved = ArchiveSystem.save_profile(pdata.player, profile),
     }
 
     if extracted then

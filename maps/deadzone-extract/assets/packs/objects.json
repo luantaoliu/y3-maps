@@ -1,0 +1,3364 @@
+{
+ "templates": {
+  "hero": {
+   "_custom_": true,
+   "affect_techs": {
+    "__tuple__": true,
+    "items": []
+   },
+   "agility": 0.0,
+   "agility_grow": 0.0,
+   "alarm_range": 0.0,
+   "angle_tolerance": 0,
+   "anim_state_name": "",
+   "armor_type": 20000,
+   "attack_interval": 1.0,
+   "attack_interval_grow": 0,
+   "attack_mag": 0.0,
+   "attack_mag_grow": 0.0,
+   "attack_phy": 0.0,
+   "attack_phy_grow": 0.0,
+   "attack_range": 1.0,
+   "attack_range_grow": 0,
+   "attack_speed": 100.0,
+   "attack_speed_grow": 0.0,
+   "attack_type": 10000,
+   "bar_show_name": 0,
+   "bar_show_scale": true,
+   "bar_slot_size": 6,
+   "base_color_mod": 1,
+   "base_tint_color": {
+    "__tuple__": true,
+    "items": [
+     255,
+     255,
+     255,
+     0.5
+    ]
+   },
+   "billboard_name_font": "DFPYuanW7-GB",
+   "billboard_offset": {
+    "__tuple__": true,
+    "items": [
+     0,
+     0,
+     0
+    ]
+   },
+   "billboard_scale_x": 1,
+   "billboard_scale_y": 1,
+   "blood_bar": 0,
+   "blood_show_type": 0,
+   "body_size": 1.0,
+   "build_ignore_dyn_collision": false,
+   "build_res_cost_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "build_time": 5,
+   "build_upgrade_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "buy_res_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "can_flee": false,
+   "cancel_alarm_range": 0.0,
+   "cc_jump_height": 0,
+   "cc_move_acc": 0,
+   "cc_move_acc_rate": 0,
+   "cc_run_speed": 0,
+   "cc_walk_speed": 0,
+   "cd_reduce": 0.0,
+   "cd_reduce_grow": 0.0,
+   "collision_box_turning_enable": false,
+   "collision_points": {
+    "__tuple__": true,
+    "items": []
+   },
+   "collision_radius_2": 0.7,
+   "common_ability_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "common_atk": {
+    "__tuple__": true,
+    "items": [
+     201347498,
+     1
+    ]
+   },
+   "common_atk_type": 0,
+   "content": "strength",
+   "copper coin": 0,
+   "counterattack_range": 0,
+   "critical_chance": 0.0,
+   "critical_chance_grow": 0.0,
+   "critical_dmg": 200.0,
+   "critical_dmg_grow": 0.0,
+   "dead_exp": 0.0,
+   "dead_money": 0.0,
+   "default_behaviour_type": "",
+   "defense_mag": 0.0,
+   "defense_mag_grow": 0.0,
+   "defense_phy": 0.0,
+   "defense_phy_grow": 0.0,
+   "destroy_after_die": true,
+   "die_anim": "die",
+   "disk_shadow_size": 0,
+   "dmg_reduction": 0.0,
+   "dmg_reduction_grow": 0.0,
+   "dodge_rate": 0.0,
+   "dodge_rate_grow": 0.0,
+   "drop_items_tuple": {
+    "__tuple__": true,
+    "items": []
+   },
+   "dynamic_collision_r": 1.0,
+   "enable_item_slots": 1,
+   "enable_strict_facing_mode": 0,
+   "enemy_mini_map_icon": 100000,
+   "extra_dmg": 0.0,
+   "extra_dmg_grow": 0.0,
+   "force_show_on_mini_map": false,
+   "fresnel_color": {
+    "__tuple__": true,
+    "items": [
+     255,
+     255,
+     255,
+     0.5
+    ]
+   },
+   "fresnel_emissive_color_strength": 1,
+   "fresnel_exp": 10,
+   "gainvalue": 0.0,
+   "gainvalue_grow": 0.0,
+   "gold coin": 0,
+   "has_mp": false,
+   "has_shield": false,
+   "heal_effect": 0.0,
+   "heal_effect_grow": 0.0,
+   "healing_effect": 0,
+   "healing_effect_grow": 0,
+   "height_offset": 0,
+   "hero_ability_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "hit_rate": 100.0,
+   "hit_rate_grow": 0.0,
+   "hp_max": 700.0,
+   "hp_max_grow": 0.0,
+   "hp_rec": 0.0,
+   "hp_rec_grow": 0.0,
+   "hp_rec_percent": 0,
+   "hp_rec_percent_grow": 0,
+   "icon": 903952,
+   "idle_anim": "idle1",
+   "init_stock": 5,
+   "intelligence": 0.0,
+   "intelligence_grow": 0.0,
+   "is_apply_role_color": false,
+   "is_mini_map_show": true,
+   "is_open_Xray": false,
+   "is_open_disk_shadow": 0,
+   "is_open_outline_pass": false,
+   "is_shop": false,
+   "is_x_offset": 1,
+   "is_z_offset": 1,
+   "keep_dead_body_time": 0.0,
+   "keep_target": true,
+   "kv": {},
+   "level": 1,
+   "main_attr": "strength",
+   "max_balance_angle": 75,
+   "max_stock": 5,
+   "mini_map_icon": 903952,
+   "mini_map_icon_scale": 1.0,
+   "model": 206612,
+   "model_height": 0.0,
+   "model_opacity": 1,
+   "move_channel": 0,
+   "move_limitation": 1,
+   "move_type": 40,
+   "mp_color": "Blue",
+   "mp_key": "MP",
+   "mp_max": 0.0,
+   "mp_max_grow": 0.0,
+   "mp_rec": 0.0,
+   "mp_rec_grow": 0.0,
+   "need_preview_billboard": false,
+   "ori_bits": 0,
+   "ori_speed": 5.0,
+   "ori_speed_grow": 0.0,
+   "outline_pass_color": {
+    "__tuple__": true,
+    "items": [
+     0,
+     0,
+     0
+    ]
+   },
+   "outline_pass_width": 2,
+   "passive_ability_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "path_finding_external_size": 0,
+   "pene_mag": 0.0,
+   "pene_mag_grow": 0.0,
+   "pene_mag_ratio": 0.0,
+   "pene_mag_ratio_grow": 0.0,
+   "pene_phy": 0.0,
+   "pene_phy_grow": 0.0,
+   "pene_phy_ratio": 0.0,
+   "pene_phy_ratio_grow": 0.0,
+   "physics_composite": {
+    "bodies": {
+     "body_main": {}
+    },
+    "composite_version": 1,
+    "joints": {},
+    "shapes": {}
+   },
+   "pkg_slot_size": 0,
+   "poolable": 0,
+   "precondition_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "preview_billboard_health_value": 700.0,
+   "refresh_interval": 1.0,
+   "rescue_finish_return": 0,
+   "rescue_seeker_distance": 3,
+   "rescue_seeker_interval": 5,
+   "rescue_seeker_type": 0,
+   "rescuer_type": 2,
+   "research_techs": {
+    "__tuple__": true,
+    "items": []
+   },
+   "resilience": 0.0,
+   "resilience_grow": 0.0,
+   "reward_exp": 0.0,
+   "reward_official_res_1": 0.0,
+   "role_color_scale": 1.0,
+   "rotate_speed": 9.42,
+   "sell_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "sell_res_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "separate_enemy_icon": false,
+   "shop_camp_args": 3,
+   "shop_range": 10.0,
+   "shop_select": false,
+   "shop_sell_type": 0,
+   "show_y3_extra_info": false,
+   "silver coin": 0,
+   "simple_common_atk": {
+    "ability_animations": [
+     "attack1"
+    ],
+    "ability_bw_point": 0.5,
+    "ability_cast_point": 0.2,
+    "attack_interval": 1.0,
+    "attack_range": 1.0,
+    "attack_trajectory": {
+     "destroy_immediately": false,
+     "duration": -1.0,
+     "effect": 0,
+     "follow_scale": true,
+     "scale": 1.0,
+     "socket": "origin",
+     "target_socket": "root"
+    },
+    "cast_effect_list": [],
+    "cast_interrupt": false,
+    "cast_sound": 0,
+    "collection_destructible_tags": [],
+    "critical_anim": "attack1",
+    "damage": {
+     "__tuple__": true,
+     "items": [
+      "lambda unit: Fix32(unit.ability_source.api_get_float_attr('attack_phy'))",
+      [
+       [
+        "ability_source",
+        "ATTR_RESULT",
+        "attack_phy"
+       ]
+      ],
+      "lambda unit: Fix32(unit.ability_source.api_get_float_attr('attack_phy'))",
+      {
+       "unit.ability_source.ATTR_RESULT.attack_phy": {
+        "is_cm": false
+       }
+      },
+      [
+       [
+        "unit",
+        "ability_source",
+        "ATTR_RESULT",
+        "attack_phy"
+       ]
+      ]
+     ]
+    },
+    "damage_type": 0,
+    "filter_condition_camp": 5,
+    "filter_condition_move_channel_type": 99,
+    "filter_condition_type": 7,
+    "filter_item_tags": [],
+    "filter_unit_tags": [],
+    "hit_effect": {
+     "effect": 102115,
+     "follow_scale": false,
+     "scale": 1.0,
+     "socket": "hit_point"
+    },
+    "hit_sound": 0,
+    "jump_word": true,
+    "order_play_anim": false,
+    "order_play_reset_time": 0.5,
+    "simple_atk_dice_count": 0,
+    "simple_atk_dice_max_value": 0,
+    "target_attribute": 0,
+    "trajectory_radian": 1.0,
+    "trajectory_speed": 1000.0
+   },
+   "sound_event_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "special_idle_anim": "idle1",
+   "speed_ratio_in_turn": 1,
+   "standard_walk_rate": 40.0,
+   "start_rft": 1.0,
+   "state_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "strength": 0.0,
+   "strength_grow": 0.0,
+   "tags": {
+    "__tuple__": true,
+    "items": []
+   },
+   "tower_hatred_duration": 3,
+   "type": 1,
+   "use_base_tint_color": false,
+   "use_fresnel": 0,
+   "use_simple_mini_map_icon": false,
+   "use_virtual_light": 0,
+   "vampire_mag": 0.0,
+   "vampire_mag_grow": 0.0,
+   "vampire_phy": 0.0,
+   "vampire_phy_grow": 0.0,
+   "view_type": 0,
+   "vision_night": 8.0,
+   "vision_night_grow": 0,
+   "vision_rng": 10.0,
+   "vision_rng_grow": 0,
+   "vision_sector_angle_day": 0,
+   "vision_sector_angle_day_grow": 0,
+   "vision_sector_angle_night": 0,
+   "vision_sector_angle_night_grow": 0,
+   "vision_sector_night": 0,
+   "vision_sector_night_grow": 0,
+   "vision_sector_rng": 0,
+   "vision_sector_rng_grow": 0,
+   "vision_true": 0.0,
+   "vision_true_grow": 0,
+   "walk_anim": "walk",
+   "width_offset": 0,
+   "y3_extra_info_show_type": 1
+  },
+  "monster": {
+   "_custom_": true,
+   "affect_techs": {
+    "__tuple__": true,
+    "items": []
+   },
+   "agility": 0.0,
+   "agility_grow": 0.0,
+   "alarm_range": 0.0,
+   "angle_tolerance": 0,
+   "anim_state_name": "",
+   "armor_type": 20000,
+   "attack_interval": 1,
+   "attack_interval_grow": 0,
+   "attack_mag": 0.0,
+   "attack_mag_grow": 0.0,
+   "attack_phy": 0.0,
+   "attack_phy_grow": 0.0,
+   "attack_range": 2.5,
+   "attack_range_grow": 0,
+   "attack_speed": 100.0,
+   "attack_speed_grow": 0.0,
+   "attack_type": 10000,
+   "bar_show_name": 0,
+   "bar_show_scale": true,
+   "bar_slot_size": 6,
+   "base_color_mod": 1,
+   "base_tint_color": {
+    "__tuple__": true,
+    "items": [
+     255,
+     255,
+     255,
+     0.5
+    ]
+   },
+   "billboard_name_font": "DFPYuanW7-GB",
+   "billboard_offset": {
+    "__tuple__": true,
+    "items": [
+     0,
+     0,
+     0
+    ]
+   },
+   "billboard_scale_x": 1,
+   "billboard_scale_y": 1,
+   "blood_bar": 0,
+   "blood_show_type": 0,
+   "body_size": 1.0,
+   "build_ignore_dyn_collision": false,
+   "build_res_cost_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "build_time": 5,
+   "build_upgrade_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "buy_res_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "can_flee": false,
+   "cancel_alarm_range": 0.0,
+   "cc_jump_height": 0,
+   "cc_move_acc": 0,
+   "cc_move_acc_rate": 0,
+   "cc_run_speed": 0,
+   "cc_walk_speed": 0,
+   "cd_reduce": 0.0,
+   "cd_reduce_grow": 0.0,
+   "collision_box_turning_enable": false,
+   "collision_points": {
+    "__tuple__": true,
+    "items": []
+   },
+   "collision_radius_2": 0.7,
+   "common_ability_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "common_atk": {
+    "__tuple__": true,
+    "items": [
+     201347498,
+     1
+    ]
+   },
+   "common_atk_type": 0,
+   "content": "strength",
+   "copper coin": 0,
+   "counterattack_range": 0,
+   "critical_chance": 0.0,
+   "critical_chance_grow": 0.0,
+   "critical_dmg": 200.0,
+   "critical_dmg_grow": 0.0,
+   "dead_exp": 0.0,
+   "dead_money": 0.0,
+   "default_behaviour_type": "",
+   "defense_mag": 0.0,
+   "defense_mag_grow": 0.0,
+   "defense_phy": 0.0,
+   "defense_phy_grow": 0.0,
+   "destroy_after_die": true,
+   "die_anim": "die",
+   "disk_shadow_size": 0,
+   "dmg_reduction": 0.0,
+   "dmg_reduction_grow": 0.0,
+   "dodge_rate": 0.0,
+   "dodge_rate_grow": 0.0,
+   "drop_items_tuple": {
+    "__tuple__": true,
+    "items": []
+   },
+   "dynamic_collision_r": 1.0,
+   "enable_item_slots": true,
+   "enable_strict_facing_mode": false,
+   "enemy_mini_map_icon": 100000,
+   "extra_dmg": 0.0,
+   "extra_dmg_grow": 0.0,
+   "force_show_on_mini_map": false,
+   "fresnel_color": {
+    "__tuple__": true,
+    "items": [
+     255,
+     255,
+     255,
+     0.5
+    ]
+   },
+   "fresnel_emissive_color_strength": 1,
+   "fresnel_exp": 10,
+   "gainvalue": 0.0,
+   "gainvalue_grow": 0.0,
+   "gold coin": 0,
+   "has_mp": false,
+   "has_shield": false,
+   "heal_effect": 0.0,
+   "heal_effect_grow": 0.0,
+   "healing_effect": 0,
+   "healing_effect_grow": 0,
+   "height_offset": 0,
+   "hero_ability_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "hit_rate": 100.0,
+   "hit_rate_grow": 0.0,
+   "hp_max": 300.0,
+   "hp_max_grow": 0.0,
+   "hp_rec": 0.0,
+   "hp_rec_grow": 0.0,
+   "hp_rec_percent": 0,
+   "hp_rec_percent_grow": 0,
+   "icon": 906203,
+   "idle_anim": "idle1",
+   "init_stock": 5,
+   "intelligence": 0.0,
+   "intelligence_grow": 0.0,
+   "is_apply_role_color": false,
+   "is_mini_map_show": true,
+   "is_open_Xray": false,
+   "is_open_disk_shadow": false,
+   "is_open_outline_pass": false,
+   "is_shop": false,
+   "is_x_offset": true,
+   "is_z_offset": true,
+   "keep_dead_body_time": 0.0,
+   "keep_target": true,
+   "kv": {},
+   "level": 1,
+   "main_attr": "strength",
+   "max_balance_angle": 75,
+   "max_stock": 5,
+   "mini_map_icon": 903952,
+   "mini_map_icon_scale": 1.0,
+   "model": 211071,
+   "model_height": 0.0,
+   "model_opacity": 1,
+   "move_channel": 0,
+   "move_limitation": 1,
+   "move_type": 40,
+   "mp_color": "Blue",
+   "mp_key": "MP",
+   "mp_max": 0.0,
+   "mp_max_grow": 0.0,
+   "mp_rec": 0.0,
+   "mp_rec_grow": 0.0,
+   "need_preview_billboard": false,
+   "ori_bits": 0,
+   "ori_speed": 4.25,
+   "ori_speed_grow": 0.0,
+   "outline_pass_color": {
+    "__tuple__": true,
+    "items": [
+     0,
+     0,
+     0
+    ]
+   },
+   "outline_pass_width": 2,
+   "passive_ability_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "path_finding_external_size": 0,
+   "pene_mag": 0.0,
+   "pene_mag_grow": 0.0,
+   "pene_mag_ratio": 0.0,
+   "pene_mag_ratio_grow": 0.0,
+   "pene_phy": 0.0,
+   "pene_phy_grow": 0.0,
+   "pene_phy_ratio": 0.0,
+   "pene_phy_ratio_grow": 0.0,
+   "physics_composite": {
+    "bodies": {
+     "body_main": {}
+    },
+    "composite_version": 1,
+    "joints": {},
+    "shapes": {}
+   },
+   "pkg_slot_size": 0,
+   "poolable": false,
+   "precondition_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "preview_billboard_health_value": 300.0,
+   "refresh_interval": 1.0,
+   "rescue_finish_return": false,
+   "rescue_seeker_distance": 3,
+   "rescue_seeker_interval": 5,
+   "rescue_seeker_type": 0,
+   "rescuer_type": 2,
+   "research_techs": {
+    "__tuple__": true,
+    "items": []
+   },
+   "resilience": 0.0,
+   "resilience_grow": 0.0,
+   "reward_exp": 0.0,
+   "reward_official_res_1": 0.0,
+   "role_color_scale": 1.0,
+   "rotate_speed": 10.0,
+   "sell_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "sell_res_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "separate_enemy_icon": false,
+   "shop_camp_args": 3,
+   "shop_range": 10.0,
+   "shop_select": false,
+   "shop_sell_type": 0,
+   "show_y3_extra_info": false,
+   "silver coin": 0,
+   "simple_common_atk": {
+    "ability_animations": [
+     "attack1"
+    ],
+    "ability_bw_point": 0.7,
+    "ability_cast_point": 0.65,
+    "attack_interval": 1.0,
+    "attack_range": 2.5,
+    "attack_trajectory": {
+     "destroy_immediately": false,
+     "duration": -1.0,
+     "effect": 0,
+     "follow_scale": false,
+     "scale": 1.0,
+     "socket": "origin",
+     "target_socket": "hit_point"
+    },
+    "cast_effect_list": [],
+    "cast_interrupt": false,
+    "cast_sound": 0,
+    "collection_destructible_tags": [],
+    "critical_anim": "attack2",
+    "damage": {
+     "__tuple__": true,
+     "items": [
+      "lambda unit: Fix32(unit.ability_source.api_get_float_attr('attack_phy'))",
+      [
+       [
+        "ability_source",
+        "ATTR_RESULT",
+        "attack_phy"
+       ]
+      ],
+      "lambda unit: Fix32(unit.ability_source.api_get_float_attr('attack_phy'))",
+      {
+       "unit.ability_source.ATTR_RESULT.attack_phy": {
+        "is_cm": false
+       }
+      },
+      [
+       [
+        "unit",
+        "ability_source",
+        "ATTR_RESULT",
+        "attack_phy"
+       ]
+      ]
+     ]
+    },
+    "damage_type": 0,
+    "filter_condition_camp": 5,
+    "filter_condition_move_channel_type": 99,
+    "filter_condition_type": 7,
+    "filter_item_tags": [],
+    "filter_unit_tags": [],
+    "hit_effect": {
+     "effect": 105180,
+     "follow_scale": false,
+     "scale": 1.5,
+     "socket": "hit_point"
+    },
+    "hit_sound": 0,
+    "jump_word": true,
+    "order_play_anim": false,
+    "order_play_reset_time": 0.5,
+    "simple_atk_dice_count": 0,
+    "simple_atk_dice_max_value": 0,
+    "target_attribute": 0,
+    "trajectory_radian": 1.0,
+    "trajectory_speed": 1000.0
+   },
+   "sound_event_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "special_idle_anim": "idle1",
+   "speed_ratio_in_turn": 1,
+   "standard_walk_rate": 40.0,
+   "start_rft": 1.0,
+   "state_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "strength": 0.0,
+   "strength_grow": 0.0,
+   "tags": {
+    "__tuple__": true,
+    "items": []
+   },
+   "tower_hatred_duration": 3,
+   "type": 4,
+   "use_base_tint_color": false,
+   "use_fresnel": false,
+   "use_simple_mini_map_icon": false,
+   "use_virtual_light": false,
+   "vampire_mag": 0.0,
+   "vampire_mag_grow": 0.0,
+   "vampire_phy": 0.0,
+   "vampire_phy_grow": 0.0,
+   "view_type": 0,
+   "vision_night": 8.0,
+   "vision_night_grow": 0,
+   "vision_rng": 8.0,
+   "vision_rng_grow": 0,
+   "vision_sector_angle_day": 0,
+   "vision_sector_angle_day_grow": 0,
+   "vision_sector_angle_night": 0,
+   "vision_sector_angle_night_grow": 0,
+   "vision_sector_night": 0,
+   "vision_sector_night_grow": 0,
+   "vision_sector_rng": 0,
+   "vision_sector_rng_grow": 0,
+   "vision_true": 0.0,
+   "vision_true_grow": 0,
+   "walk_anim": "walk",
+   "width_offset": 0,
+   "y3_extra_info_show_type": 1
+  },
+  "building": {
+   "_custom_": true,
+   "affect_techs": {
+    "__tuple__": true,
+    "items": []
+   },
+   "agility": 0.0,
+   "agility_grow": 0.0,
+   "alarm_range": 0.0,
+   "angle_tolerance": 0,
+   "anim_state_name": "",
+   "armor_type": 20000,
+   "attack_interval": 1,
+   "attack_interval_grow": 0,
+   "attack_mag": 0.0,
+   "attack_mag_grow": 0.0,
+   "attack_phy": 0.0,
+   "attack_phy_grow": 0.0,
+   "attack_range": 1,
+   "attack_range_grow": 0,
+   "attack_speed": 100.0,
+   "attack_speed_grow": 0.0,
+   "attack_type": 10000,
+   "bar_show_name": 0,
+   "bar_show_scale": true,
+   "bar_slot_size": 0,
+   "base_color_mod": 1,
+   "base_tint_color": {
+    "__tuple__": true,
+    "items": [
+     255,
+     255,
+     255,
+     0.5
+    ]
+   },
+   "billboard_name_font": "DFPYuanW7-GB",
+   "billboard_offset": {
+    "__tuple__": true,
+    "items": [
+     0,
+     0,
+     0
+    ]
+   },
+   "billboard_scale_x": 1,
+   "billboard_scale_y": 1,
+   "blood_bar": 0,
+   "blood_show_type": 0,
+   "body_size": 1.0,
+   "build_ignore_dyn_collision": false,
+   "build_res_cost_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "build_time": 5,
+   "build_upgrade_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "buy_res_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "can_flee": false,
+   "cancel_alarm_range": 0.0,
+   "cc_jump_height": 0,
+   "cc_move_acc": 0,
+   "cc_move_acc_rate": 0,
+   "cc_run_speed": 0,
+   "cc_walk_speed": 0,
+   "cd_reduce": 0.0,
+   "cd_reduce_grow": 0.0,
+   "collision_box_turning_enable": false,
+   "collision_points": {
+    "__tuple__": true,
+    "items": []
+   },
+   "collision_radius_2": 0.7,
+   "common_ability_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "common_atk": {
+    "__tuple__": true,
+    "items": [
+     201347498,
+     1
+    ]
+   },
+   "common_atk_type": 999,
+   "content": "strength",
+   "copper coin": 0,
+   "counterattack_range": 0,
+   "critical_chance": 0.0,
+   "critical_chance_grow": 0.0,
+   "critical_dmg": 200.0,
+   "critical_dmg_grow": 0.0,
+   "dead_exp": 0.0,
+   "dead_money": 0.0,
+   "default_behaviour_type": "",
+   "defense_mag": 0.0,
+   "defense_mag_grow": 0.0,
+   "defense_phy": 0.0,
+   "defense_phy_grow": 0.0,
+   "destroy_after_die": true,
+   "die_anim": "die",
+   "disk_shadow_size": 0,
+   "dmg_reduction": 0.0,
+   "dmg_reduction_grow": 0.0,
+   "dodge_rate": 0.0,
+   "dodge_rate_grow": 0.0,
+   "drop_items_tuple": {
+    "__tuple__": true,
+    "items": []
+   },
+   "dynamic_collision_r": 1.0,
+   "enable_item_slots": 1,
+   "enable_strict_facing_mode": 0,
+   "enemy_mini_map_icon": 100000,
+   "extra_dmg": 0.0,
+   "extra_dmg_grow": 0.0,
+   "force_show_on_mini_map": false,
+   "fresnel_color": {
+    "__tuple__": true,
+    "items": [
+     255,
+     255,
+     255,
+     0.5
+    ]
+   },
+   "fresnel_emissive_color_strength": 1,
+   "fresnel_exp": 10,
+   "gainvalue": 0.0,
+   "gainvalue_grow": 0.0,
+   "gold coin": 0,
+   "has_mp": false,
+   "has_shield": false,
+   "heal_effect": 0.0,
+   "heal_effect_grow": 0.0,
+   "healing_effect": 0,
+   "healing_effect_grow": 0,
+   "height_offset": 0,
+   "hero_ability_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "hit_rate": 100.0,
+   "hit_rate_grow": 0.0,
+   "hp_max": 3500.0,
+   "hp_max_grow": 0.0,
+   "hp_rec": 0.0,
+   "hp_rec_grow": 0.0,
+   "hp_rec_percent": 0,
+   "hp_rec_percent_grow": 0,
+   "icon": 903954,
+   "idle_anim": "idle1",
+   "init_stock": 5,
+   "intelligence": 0.0,
+   "intelligence_grow": 0.0,
+   "is_apply_role_color": false,
+   "is_mini_map_show": true,
+   "is_open_Xray": false,
+   "is_open_disk_shadow": 0,
+   "is_open_outline_pass": false,
+   "is_shop": false,
+   "is_x_offset": 1,
+   "is_z_offset": 1,
+   "keep_dead_body_time": 0.0,
+   "keep_target": true,
+   "kv": {},
+   "level": 1,
+   "main_attr": "strength",
+   "max_balance_angle": 75,
+   "max_stock": 5,
+   "mini_map_icon": 903954,
+   "mini_map_icon_scale": 1.0,
+   "model": 206278,
+   "model_height": 0.0,
+   "model_opacity": 1,
+   "move_channel": 0,
+   "move_limitation": 1,
+   "move_type": 40,
+   "mp_color": "Blue",
+   "mp_key": "MP",
+   "mp_max": 0.0,
+   "mp_max_grow": 0.0,
+   "mp_rec": 0.0,
+   "mp_rec_grow": 0.0,
+   "need_preview_billboard": false,
+   "ori_bits": 0,
+   "ori_speed": 0.0,
+   "ori_speed_grow": 0.0,
+   "outline_pass_color": {
+    "__tuple__": true,
+    "items": [
+     0,
+     0,
+     0
+    ]
+   },
+   "outline_pass_width": 2,
+   "passive_ability_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "path_finding_external_size": 0,
+   "pene_mag": 0.0,
+   "pene_mag_grow": 0.0,
+   "pene_mag_ratio": 0.0,
+   "pene_mag_ratio_grow": 0.0,
+   "pene_phy": 0.0,
+   "pene_phy_grow": 0.0,
+   "pene_phy_ratio": 0.0,
+   "pene_phy_ratio_grow": 0.0,
+   "physics_composite": {
+    "bodies": {
+     "body_main": {}
+    },
+    "composite_version": 1,
+    "joints": {},
+    "shapes": {}
+   },
+   "pkg_slot_size": 0,
+   "poolable": 0,
+   "precondition_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "preview_billboard_health_value": 3500.0,
+   "refresh_interval": 1.0,
+   "rescue_finish_return": 0,
+   "rescue_seeker_distance": 3,
+   "rescue_seeker_interval": 5,
+   "rescue_seeker_type": 0,
+   "rescuer_type": 2,
+   "research_techs": {
+    "__tuple__": true,
+    "items": []
+   },
+   "resilience": 0.0,
+   "resilience_grow": 0.0,
+   "reward_exp": 0.0,
+   "reward_official_res_1": 0.0,
+   "role_color_scale": 1.0,
+   "rotate_speed": 10.0,
+   "sell_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "sell_res_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "separate_enemy_icon": false,
+   "shop_camp_args": 3,
+   "shop_range": 10.0,
+   "shop_select": false,
+   "shop_sell_type": 0,
+   "show_y3_extra_info": false,
+   "silver coin": 0,
+   "simple_common_atk": {
+    "ability_animations": {
+     "__tuple__": true,
+     "items": [
+      "attack1"
+     ]
+    },
+    "ability_bw_point": 0.5,
+    "ability_cast_point": 0.2,
+    "attack_trajectory": {
+     "effect": 0,
+     "follow_scale": true,
+     "scale": 1.0,
+     "socket": "origin"
+    },
+    "cast_effect_list": {
+     "__tuple__": true,
+     "items": []
+    },
+    "cast_sound": 0,
+    "critical_anim": "attack1",
+    "damage": {
+     "__tuple__": true,
+     "items": [
+      "lambda unit: Fix32(unit.ability_source.api_get_float_attr('attack_phy'))",
+      [
+       [
+        "ability_source",
+        "ATTR_RESULT",
+        "attack_phy"
+       ]
+      ],
+      "lambda unit: Fix32(unit.ability_source.api_get_float_attr('attack_phy'))",
+      {
+       "unit.ability_source.ATTR_RESULT.attack_phy": {
+        "is_cm": false
+       }
+      },
+      [
+       [
+        "unit",
+        "ability_source",
+        "ATTR_RESULT",
+        "attack_phy"
+       ]
+      ]
+     ]
+    },
+    "damage_type": 0,
+    "filter_condition_camp": 5,
+    "filter_condition_type": 7,
+    "hit_effect": {
+     "effect": 0,
+     "follow_scale": true,
+     "scale": 1.0,
+     "socket": "origin"
+    },
+    "hit_sound": 0,
+    "order_play_anim": false,
+    "order_play_reset_time": 0.5,
+    "trajectory_radian": 1.0,
+    "trajectory_speed": 1000.0
+   },
+   "sound_event_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "special_idle_anim": "idle1",
+   "speed_ratio_in_turn": 1,
+   "standard_walk_rate": 36.0,
+   "start_rft": 1.0,
+   "state_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "strength": 0.0,
+   "strength_grow": 0.0,
+   "tags": {
+    "__tuple__": true,
+    "items": []
+   },
+   "tower_hatred_duration": 3,
+   "type": 2,
+   "use_base_tint_color": false,
+   "use_fresnel": 0,
+   "use_simple_mini_map_icon": false,
+   "use_virtual_light": 0,
+   "vampire_mag": 0.0,
+   "vampire_mag_grow": 0.0,
+   "vampire_phy": 0.0,
+   "vampire_phy_grow": 0.0,
+   "view_type": 0,
+   "vision_night": 8.0,
+   "vision_night_grow": 0,
+   "vision_rng": 8.0,
+   "vision_rng_grow": 0,
+   "vision_sector_angle_day": 0,
+   "vision_sector_angle_day_grow": 0,
+   "vision_sector_angle_night": 0,
+   "vision_sector_angle_night_grow": 0,
+   "vision_sector_night": 0,
+   "vision_sector_night_grow": 0,
+   "vision_sector_rng": 0,
+   "vision_sector_rng_grow": 0,
+   "vision_true": 0.0,
+   "vision_true_grow": 0,
+   "walk_anim": "walk",
+   "width_offset": 0,
+   "y3_extra_info_show_type": 1
+  },
+  "projectile": {
+   "_custom_": true,
+   "async_effect": false,
+   "effect_destroy_way_is_immediately": false,
+   "effect_foes": {
+    "__tuple__": true,
+    "items": [
+     100430,
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      1.0,
+      1.0
+     ],
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1,
+      "offset": [
+       0,
+       0,
+       0
+      ],
+      "rotate": [
+       0,
+       0,
+       0
+      ],
+      "scale": [
+       1,
+       1,
+       1
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   },
+   "effect_friend": {
+    "__tuple__": true,
+    "items": [
+     100430,
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      1.0,
+      1.0,
+      1.0
+     ],
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1,
+      "offset": [
+       0,
+       0,
+       0
+      ],
+      "rotate": [
+       0,
+       0,
+       0
+      ],
+      "scale": [
+       1,
+       1,
+       1
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   },
+   "icon": 100000,
+   "kv": {},
+   "max_duration": 5,
+   "move_channel": 0,
+   "move_limitation": 1,
+   "poolable": 0,
+   "sfx_loop": false,
+   "sound_event_list": {
+    "__tuple__": true,
+    "items": []
+   },
+   "tags": {
+    "__tuple__": true,
+    "items": []
+   }
+  }
+ },
+ "units": {
+  "survivor_hero": {
+   "id": 134217857,
+   "group": "hero",
+   "template": "hero",
+   "name": "幸存者",
+   "desc": "玩家角色。外观由脚本按所选角色替换。",
+   "set": {
+    "hp_max": 220.0,
+    "preview_billboard_health_value": 220.0,
+    "collision_radius_2": 0.35,
+    "dynamic_collision_r": 0.35,
+    "body_size": 1.0,
+    "model": 200941,
+    "common_atk_type": 999,
+    "ori_speed": 3.0
+   }
+  },
+  "zombie_walker": {
+   "id": 134218001,
+   "group": "zombie",
+   "template": "monster",
+   "name": "普通行尸",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 140.0,
+    "preview_billboard_health_value": 140.0,
+    "collision_radius_2": 0.4,
+    "dynamic_collision_r": 0.4,
+    "body_size": 1.0,
+    "model": 200947,
+    "attack_phy": 20.0,
+    "ori_speed": 2.45,
+    "attack_range": 1.1,
+    "simple_common_atk.attack_range": 1.1,
+    "attack_interval": 1.4,
+    "simple_common_atk.attack_interval": 1.4,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "caution",
+    "alarm_range": 4.5,
+    "cancel_alarm_range": 8.1,
+    "keep_dead_body_time": 3.0
+   }
+  },
+  "zombie_runner": {
+   "id": 134218002,
+   "group": "zombie",
+   "template": "monster",
+   "name": "疾跑丧尸",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 90.0,
+    "preview_billboard_health_value": 90.0,
+    "collision_radius_2": 0.36,
+    "dynamic_collision_r": 0.36,
+    "body_size": 1.0,
+    "model": 200948,
+    "attack_phy": 21.0,
+    "ori_speed": 4.2,
+    "attack_range": 1.1,
+    "simple_common_atk.attack_range": 1.1,
+    "attack_interval": 1.0,
+    "simple_common_atk.attack_interval": 1.0,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "caution",
+    "alarm_range": 5.5,
+    "cancel_alarm_range": 9.9,
+    "keep_dead_body_time": 3.0
+   }
+  },
+  "zombie_riot": {
+   "id": 134218003,
+   "group": "zombie",
+   "template": "monster",
+   "name": "防爆警尸",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 310.0,
+    "preview_billboard_health_value": 310.0,
+    "collision_radius_2": 0.48,
+    "dynamic_collision_r": 0.48,
+    "body_size": 1.1,
+    "model": 200943,
+    "attack_phy": 26.0,
+    "ori_speed": 2.1,
+    "attack_range": 1.2,
+    "simple_common_atk.attack_range": 1.2,
+    "attack_interval": 1.6,
+    "simple_common_atk.attack_interval": 1.6,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "caution",
+    "alarm_range": 4.5,
+    "cancel_alarm_range": 8.1,
+    "keep_dead_body_time": 3.0
+   }
+  },
+  "zombie_boomer": {
+   "id": 134218004,
+   "group": "zombie",
+   "template": "monster",
+   "name": "自爆胖子",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 290.0,
+    "preview_billboard_health_value": 290.0,
+    "collision_radius_2": 0.56,
+    "dynamic_collision_r": 0.56,
+    "body_size": 1.1,
+    "model": 200944,
+    "attack_phy": 24.0,
+    "ori_speed": 2.25,
+    "attack_range": 1.3,
+    "simple_common_atk.attack_range": 1.3,
+    "attack_interval": 1.8,
+    "simple_common_atk.attack_interval": 1.8,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "caution",
+    "alarm_range": 4.5,
+    "cancel_alarm_range": 8.1,
+    "keep_dead_body_time": 3.0
+   }
+  },
+  "zombie_hunter": {
+   "id": 134218005,
+   "group": "zombie",
+   "template": "monster",
+   "name": "扑杀猎手",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 210.0,
+    "preview_billboard_health_value": 210.0,
+    "collision_radius_2": 0.4,
+    "dynamic_collision_r": 0.4,
+    "body_size": 1.0,
+    "model": 200949,
+    "attack_phy": 32.0,
+    "ori_speed": 4.5,
+    "attack_range": 1.3,
+    "simple_common_atk.attack_range": 1.3,
+    "attack_interval": 1.0,
+    "simple_common_atk.attack_interval": 1.0,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "caution",
+    "alarm_range": 7.0,
+    "cancel_alarm_range": 12.6,
+    "keep_dead_body_time": 3.0
+   }
+  },
+  "zombie_screamer": {
+   "id": 134218006,
+   "group": "zombie",
+   "template": "monster",
+   "name": "尖叫者",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 175.0,
+    "preview_billboard_health_value": 175.0,
+    "collision_radius_2": 0.38,
+    "dynamic_collision_r": 0.38,
+    "body_size": 1.0,
+    "model": 200759,
+    "attack_phy": 16.0,
+    "ori_speed": 2.7,
+    "attack_range": 1.2,
+    "simple_common_atk.attack_range": 1.2,
+    "attack_interval": 1.6,
+    "simple_common_atk.attack_interval": 1.6,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "caution",
+    "alarm_range": 6.0,
+    "cancel_alarm_range": 10.8,
+    "keep_dead_body_time": 3.0
+   }
+  },
+  "zombie_tanker": {
+   "id": 134218007,
+   "group": "zombie",
+   "template": "monster",
+   "name": "背罐工程尸",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 260.0,
+    "preview_billboard_health_value": 260.0,
+    "collision_radius_2": 0.5,
+    "dynamic_collision_r": 0.5,
+    "body_size": 1.1,
+    "model": 206137,
+    "attack_phy": 24.0,
+    "ori_speed": 2.35,
+    "attack_range": 1.25,
+    "simple_common_atk.attack_range": 1.25,
+    "attack_interval": 1.8,
+    "simple_common_atk.attack_interval": 1.8,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "caution",
+    "alarm_range": 4.5,
+    "cancel_alarm_range": 8.1,
+    "keep_dead_body_time": 3.0
+   }
+  },
+  "zombie_spitter": {
+   "id": 134218008,
+   "group": "zombie",
+   "template": "monster",
+   "name": "防化酸液尸",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 230.0,
+    "preview_billboard_health_value": 230.0,
+    "collision_radius_2": 0.42,
+    "dynamic_collision_r": 0.42,
+    "body_size": 1.0,
+    "model": 206140,
+    "attack_phy": 18.0,
+    "ori_speed": 2.5,
+    "attack_range": 1.2,
+    "simple_common_atk.attack_range": 1.2,
+    "attack_interval": 1.6,
+    "simple_common_atk.attack_interval": 1.6,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "caution",
+    "alarm_range": 6.0,
+    "cancel_alarm_range": 10.8,
+    "keep_dead_body_time": 3.0
+   }
+  },
+  "zombie_tyrant": {
+   "id": 134218009,
+   "group": "zombie",
+   "template": "monster",
+   "name": "暴君（重甲变异体）",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 3800.0,
+    "preview_billboard_health_value": 3800.0,
+    "collision_radius_2": 0.9,
+    "dynamic_collision_r": 0.9,
+    "body_size": 1.5,
+    "model": 200942,
+    "attack_phy": 64.0,
+    "ori_speed": 2.6,
+    "attack_range": 1.85,
+    "simple_common_atk.attack_range": 1.85,
+    "attack_interval": 1.8,
+    "simple_common_atk.attack_interval": 1.8,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "caution",
+    "alarm_range": 12.0,
+    "cancel_alarm_range": 21.6,
+    "keep_dead_body_time": 6.0
+   }
+  },
+  "zombie_loot_carrier": {
+   "id": 134218010,
+   "group": "zombie",
+   "template": "monster",
+   "name": "武装补给丧尸",
+   "desc": "生命、攻击、移速在刷怪时按人数和难度重算，这里是基础值。",
+   "set": {
+    "hp_max": 720.0,
+    "preview_billboard_health_value": 720.0,
+    "collision_radius_2": 0.48,
+    "dynamic_collision_r": 0.48,
+    "body_size": 1.1,
+    "model": 200946,
+    "attack_phy": 10.0,
+    "ori_speed": 3.95,
+    "attack_range": 1.1,
+    "simple_common_atk.attack_range": 1.1,
+    "attack_interval": 1.6,
+    "simple_common_atk.attack_interval": 1.6,
+    "simple_common_atk.hit_effect.effect": 104061,
+    "simple_common_atk.hit_effect.scale": 1.0,
+    "default_behaviour_type": "",
+    "alarm_range": 0.0,
+    "cancel_alarm_range": 0.0,
+    "keep_dead_body_time": 3.0
+   }
+  },
+  "fort_wire": {
+   "id": 134219001,
+   "group": "fort",
+   "template": "building",
+   "name": "铁丝网路障",
+   "desc": "铺设在防护墙前方，大幅减速冲锋丧尸并造成持续流血。",
+   "set": {
+    "hp_max": 650.0,
+    "preview_billboard_health_value": 650.0,
+    "collision_radius_2": 0.1,
+    "dynamic_collision_r": 0.1,
+    "body_size": 1.0,
+    "model": 200978
+   }
+  },
+  "fort_wall_riot": {
+   "id": 134219002,
+   "group": "fort",
+   "template": "building",
+   "name": "防爆防护墙",
+   "desc": "厚重钢板防爆墙，用于堵死撤离点路口，可被队友反复维修。",
+   "set": {
+    "hp_max": 2150.0,
+    "preview_billboard_health_value": 2150.0,
+    "collision_radius_2": 0.78,
+    "dynamic_collision_r": 0.78,
+    "body_size": 1.0,
+    "model": 200874
+   }
+  },
+  "fort_claymore": {
+   "id": 134219003,
+   "group": "fort",
+   "template": "building",
+   "name": "阔剑定向地雷",
+   "desc": "丧尸踏入触发半径立即爆破，重创特感与密集尸群。",
+   "set": {
+    "hp_max": 120.0,
+    "preview_billboard_health_value": 120.0,
+    "collision_radius_2": 0.1,
+    "dynamic_collision_r": 0.1,
+    "body_size": 0.35,
+    "model": 200697
+   }
+  },
+  "fort_ammo_box": {
+   "id": 134219004,
+   "group": "fort",
+   "template": "building",
+   "name": "战术补给弹药箱",
+   "desc": "撤离守点续航核心，可供全队交互补充各口径弹药与炮台弹链。",
+   "set": {
+    "hp_max": 450.0,
+    "preview_billboard_health_value": 450.0,
+    "collision_radius_2": 0.1,
+    "dynamic_collision_r": 0.1,
+    "body_size": 0.8,
+    "model": 200697
+   }
+  },
+  "fort_floodlight": {
+   "id": 134219005,
+   "group": "fort",
+   "template": "building",
+   "name": "军用探照灯",
+   "desc": "入夜撤离神器，大幅扩展阵地视野并让射程内的狙击/炮台提前索敌。",
+   "set": {
+    "hp_max": 500.0,
+    "preview_billboard_health_value": 500.0,
+    "collision_radius_2": 0.1,
+    "dynamic_collision_r": 0.1,
+    "body_size": 1.0,
+    "model": 200701
+   }
+  },
+  "fort_turret_mg": {
+   "id": 134219006,
+   "group": "fort",
+   "template": "building",
+   "name": "轻型机枪炮台",
+   "desc": "自动索敌 5.56 机枪哨戒塔，自带 260 发弹链，可架成交叉火力网。",
+   "set": {
+    "hp_max": 950.0,
+    "preview_billboard_health_value": 950.0,
+    "collision_radius_2": 0.5,
+    "dynamic_collision_r": 0.5,
+    "body_size": 1.0,
+    "model": 207514
+   }
+  },
+  "fort_turret_sg": {
+   "id": 134219007,
+   "group": "fort",
+   "template": "building",
+   "name": "自动霰弹炮台",
+   "desc": "架在防爆墙后方的近距清潮炮台，每次开火强力击退冲破防线的尸群。",
+   "set": {
+    "hp_max": 1100.0,
+    "preview_billboard_health_value": 1100.0,
+    "collision_radius_2": 0.52,
+    "dynamic_collision_r": 0.52,
+    "body_size": 1.0,
+    "model": 207516
+   }
+  },
+  "fort_turret_gatling": {
+   "id": 134219008,
+   "group": "fort",
+   "template": "building",
+   "name": "重型加特林炮台",
+   "desc": "红区军用极品防线炮台，六管火神狂暴压制，守高危停机坪的镇场核心。",
+   "set": {
+    "hp_max": 1500.0,
+    "preview_billboard_health_value": 1500.0,
+    "collision_radius_2": 0.6,
+    "dynamic_collision_r": 0.6,
+    "body_size": 1.2,
+    "model": 207513
+   }
+  },
+  "fort_fuel_barrel": {
+   "id": 134219009,
+   "group": "fort",
+   "template": "building",
+   "name": "高爆汽油桶陷阱（图2专属）",
+   "desc": "【图2专属】摆在集装箱路口或地铁站台口，引爆后大范围烈焰爆破重创尸潮！",
+   "set": {
+    "hp_max": 180.0,
+    "preview_billboard_health_value": 180.0,
+    "collision_radius_2": 0.1,
+    "dynamic_collision_r": 0.1,
+    "body_size": 1.0,
+    "model": 200930
+   }
+  },
+  "fort_generator": {
+   "id": 134219010,
+   "group": "fort",
+   "template": "building",
+   "name": "便携蓄电池发电机（图2专属）",
+   "desc": "【图2专属】照亮周围并给炮台 +25% 火力；外壳漏电，挨着钢墙或站在积水里能让整排通电。",
+   "set": {
+    "hp_max": 800.0,
+    "preview_billboard_health_value": 800.0,
+    "collision_radius_2": 0.48,
+    "dynamic_collision_r": 0.48,
+    "body_size": 1.0,
+    "model": 201161
+   }
+  },
+  "fort_turret_flamer": {
+   "id": 134219011,
+   "group": "fort",
+   "template": "building",
+   "name": "自动火焰喷射炮台（图3专属）",
+   "desc": "【图3专属】架在停机坪墙口自动喷射扇形火柱，烧穿防爆警尸与暴君护甲！",
+   "set": {
+    "hp_max": 1350.0,
+    "preview_billboard_health_value": 1350.0,
+    "collision_radius_2": 0.58,
+    "dynamic_collision_r": 0.58,
+    "body_size": 1.0,
+    "model": 207516
+   }
+  },
+  "fort_turret_emp": {
+   "id": 134219012,
+   "group": "fort",
+   "template": "building",
+   "name": "EMP 震荡干扰塔",
+   "desc": "周期释放电磁震荡波，减速周围尸潮并打断尖叫者与猎手扑杀，高危撤离核心控制塔！",
+   "set": {
+    "hp_max": 1050.0,
+    "preview_billboard_health_value": 1050.0,
+    "collision_radius_2": 0.5,
+    "dynamic_collision_r": 0.5,
+    "body_size": 0.8,
+    "model": 207512
+   }
+  },
+  "loot_crate": {
+   "id": 134219101,
+   "group": "fixture",
+   "template": "building",
+   "name": "物资箱",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.4,
+    "dynamic_collision_r": 0.4,
+    "body_size": 1.0,
+    "model": 200689
+   }
+  },
+  "extract_beacon": {
+   "id": 134219102,
+   "group": "fixture",
+   "template": "building",
+   "name": "撤离信标",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.3,
+    "dynamic_collision_r": 0.3,
+    "body_size": 1.0,
+    "model": 201291
+   }
+  },
+  "rescue_heli": {
+   "id": 134219103,
+   "group": "fixture",
+   "template": "building",
+   "name": "救援直升机",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.0,
+    "dynamic_collision_r": 0.0,
+    "body_size": 1.0,
+    "model": 207812
+   }
+  },
+  "airdrop_crate": {
+   "id": 134219104,
+   "group": "fixture",
+   "template": "building",
+   "name": "空投补给箱",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.5,
+    "dynamic_collision_r": 0.5,
+    "body_size": 1.3,
+    "model": 201272
+   }
+  },
+  "ally_relic_bag": {
+   "id": 134219105,
+   "group": "fixture",
+   "template": "building",
+   "name": "队友遗物包",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.0,
+    "dynamic_collision_r": 0.0,
+    "body_size": 1.0,
+    "model": 201397
+   }
+  },
+  "power_switch": {
+   "id": 134219106,
+   "group": "fixture",
+   "template": "building",
+   "name": "区段配电箱",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.4,
+    "dynamic_collision_r": 0.4,
+    "body_size": 1.0,
+    "model": 201156
+   }
+  },
+  "armored_train": {
+   "id": 134219107,
+   "group": "fixture",
+   "template": "building",
+   "name": "撤离装甲车",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.0,
+    "dynamic_collision_r": 0.0,
+    "body_size": 1.0,
+    "model": 201585
+   }
+  },
+  "vault_door": {
+   "id": 134219108,
+   "group": "fixture",
+   "template": "building",
+   "name": "密室门",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.7,
+    "dynamic_collision_r": 0.7,
+    "body_size": 1.0,
+    "model": 200982
+   }
+  },
+  "sos_radio": {
+   "id": 134219109,
+   "group": "fixture",
+   "template": "building",
+   "name": "求救终端",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.3,
+    "dynamic_collision_r": 0.3,
+    "body_size": 0.6,
+    "model": 201147
+   }
+  },
+  "comms_hub": {
+   "id": 134219110,
+   "group": "fixture",
+   "template": "building",
+   "name": "通讯支点终端",
+   "desc": "场景交互物，不参与战斗。",
+   "set": {
+    "hp_max": 99999.0,
+    "preview_billboard_health_value": 99999.0,
+    "collision_radius_2": 0.4,
+    "dynamic_collision_r": 0.4,
+    "body_size": 0.5,
+    "model": 201107
+   }
+  }
+ },
+ "projectiles": {
+  "bullet_9mm": {
+   "id": 134220001,
+   "group": "projectile",
+   "template": "projectile",
+   "name": "9mm 曳光",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.22,
+       0.22,
+       0.22
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.22,
+       0.22,
+       0.22
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_45acp": {
+   "id": 134220002,
+   "group": "projectile",
+   "template": "projectile",
+   "name": ".45 曳光",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.28,
+       0.28,
+       0.28
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.28,
+       0.28,
+       0.28
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_556": {
+   "id": 134220003,
+   "group": "projectile",
+   "template": "projectile",
+   "name": "5.56 曳光",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.25,
+       0.25,
+       0.25
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.25,
+       0.25,
+       0.25
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_762": {
+   "id": 134220004,
+   "group": "projectile",
+   "template": "projectile",
+   "name": "7.62 曳光",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.32,
+       0.32,
+       0.32
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.32,
+       0.32,
+       0.32
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_buckshot": {
+   "id": 134220005,
+   "group": "projectile",
+   "template": "projectile",
+   "name": "鹿弹弹丸",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.16,
+       0.16,
+       0.16
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     103705,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.16,
+       0.16,
+       0.16
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_sniper": {
+   "id": 134220006,
+   "group": "projectile",
+   "template": "projectile",
+   "name": "狙击弹道",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     104350,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.6,
+       0.6,
+       0.6
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     104350,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.6,
+       0.6,
+       0.6
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_50bmg": {
+   "id": 134220007,
+   "group": "projectile",
+   "template": "projectile",
+   "name": ".50 重弹弹道",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     104044,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.6,
+       0.6,
+       0.6
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     104044,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.6,
+       0.6,
+       0.6
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_suppressed": {
+   "id": 134220008,
+   "group": "projectile",
+   "template": "projectile",
+   "name": "消音弹道",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     104289,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.3,
+       0.3,
+       0.3
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     104289,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.3,
+       0.3,
+       0.3
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_40mm_gl": {
+   "id": 134220009,
+   "group": "projectile",
+   "template": "projectile",
+   "name": "40mm 榴弹",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     103353,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.8,
+       0.8,
+       0.8
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     103353,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.8,
+       0.8,
+       0.8
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_flame_jet": {
+   "id": 134220010,
+   "group": "projectile",
+   "template": "projectile",
+   "name": "火焰喷流",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     104673,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.9,
+       0.9,
+       0.9
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     104673,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.9,
+       0.9,
+       0.9
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  },
+  "bullet_gold_tracer": {
+   "id": 134220011,
+   "group": "projectile",
+   "template": "projectile",
+   "name": "鎏金曳光",
+   "desc": "弹道只负责好看，伤害由脚本结算。",
+   "set": {
+    "effect_friend": [
+     104350,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.5,
+       0.5,
+       0.5
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ],
+    "effect_foes": [
+     104350,
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "__tuple__": true,
+      "items": [
+       0.5,
+       0.5,
+       0.5
+      ]
+     },
+     1.0,
+     {
+      "anim": "idle1",
+      "base_color_mod": 1,
+      "base_tint_color": [
+       255,
+       255,
+       255,
+       0.5
+      ],
+      "is_loop": true,
+      "model": 103014,
+      "model_opacity": 1.0,
+      "offset": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "rotate": {
+       "__tuple__": true,
+       "items": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "use_base_tint_color": false
+     }
+    ]
+   }
+  }
+ }
+}

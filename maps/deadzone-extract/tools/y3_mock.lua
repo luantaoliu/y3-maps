@@ -33,12 +33,52 @@ function Mock.sorted(t)
     end
 end
 
+---代替导入工具写进工程的 asset_bindings.lua，要在载入游戏脚本之前调用
+---@param mode string? 'bound' 每一类都有编号；'zero' 只有玩家角色；不填相当于只跑过 objects
+---@param root string? 脚本的安装前缀，例如 'deadzone.'
+function Mock.bind_assets(mode, root)
+    local ids = require((root or '') .. 'configs.editor_ids')
+    local n, bindings = 900, {}
+    local function fill(category, source)
+        local pack = {}
+        for key in Mock.sorted(ids[category] or {}) do
+            n = n + 1
+            pack[key] = n
+        end
+        bindings[category] = bindings[category] or {}
+        bindings[category][source] = pack
+    end
+    if mode then
+        for _, category in ipairs({ 'units', 'models', 'props', 'projectiles', 'vfx', 'sfx' }) do
+            for key in Mock.sorted(ids[category] or {}) do
+                n = n + 1
+                ids[category][key] = category == 'props' and mode == 'bound' and n or 0
+            end
+        end
+    end
+    if mode == 'zero' then
+        bindings.units = { generated = { survivor_hero = 900 } }
+    else
+        fill('units', 'generated')
+        fill('projectiles', 'generated')
+    end
+    if mode == 'bound' then
+        fill('models', 'tactical')
+        fill('models', 'cyber')
+        fill('vfx', 'official')
+        fill('sfx', 'official')
+        fill('sfx', 'generated')
+    end
+    package.preload[(root or '') .. 'configs.asset_bindings'] = function() return bindings end
+    return bindings
+end
+
 ---@param opts table { players, physics, saves }
 function Mock.install(opts)
     local M = {
         clock = 0, seq = 0, units = {}, players = {}, events = {}, keys = {}, messages = {}, ui = {}, ui_visible = {}, ui_clicks = {},
         saves = opts.saves or {}, playing = {}, loops_started = 0, sounds = 0, particles = 0, collisions = 0,
-        destructibles = 0, live_destructibles = 0, projectiles = 0,
+        destructibles = 0, live_destructibles = 0, projectiles = 0, lights = {}, lights_made = 0,
     }
 
     -- 计时器 -------------------------------------------------------------
@@ -161,7 +201,14 @@ function Mock.install(opts)
     end
     function unit_meta:remove_state(name) self.states[name] = self.states[name] - 1 assert(self.states[name] >= 0, '状态移除次数多于添加次数') end
     function unit_meta:has_state(name) return ((rawget(self, 'states') or {})[name] or 0) > 0 end
-    function unit_meta:replace_model(id) assert(id > 0) self.model = id end
+    function unit_meta:replace_model(id)
+        assert(id > 0 and not rawget(self, 'model'), '换装前没有先取消上一次替换')
+        self.model = id
+    end
+    function unit_meta:cancel_replace_model(id)
+        assert(rawget(self, 'model') == id, '取消了没穿着的模型')
+        self.model = nil
+    end
     function unit_meta:set_scale(v) self.scale = v end
     function unit_meta:set_day_vision(v) self.vision = v end
     function unit_meta:set_attr(k, v) assert(type(v) == 'number', k) self.attrs[k] = v end
@@ -267,12 +314,39 @@ function Mock.install(opts)
         return h
     end
 
+    -- 引擎对灯光单位的口径没有文档，默认按“颜色 0-255、范围用米”模拟，light_units = 'cm' 换另一种
+    local fresh = opts.light_units == 'cm' and { light_color_r = 1, light_color_g = 1, light_color_b = 1, light_range = 500, light_intensity = 1 }
+        or { light_color_r = 255, light_color_g = 255, light_color_b = 255, light_range = 8, light_intensity = 10 }
+    local function new_light(at)
+        local light = strict({ at = at, attrs = {} }, '光源')
+        for name, value in next, fresh do
+            light.attrs[name] = value
+        end
+        rawset(light, 'get_light_attribute', function(self, name) return assert(self.attrs[name], name) end)
+        rawset(light, 'set_point_light_attribute', function(self, name, value)
+            assert(not rawget(self, 'gone'), '灯已经灭了')
+            assert(type(value) == 'number' and value >= 0 and value == value, '灯光参数错误')
+            self.attrs[y3.const.PointLightAttribute[name]] = value
+        end)
+        rawset(light, 'set_shadow_casting_status', function(_, on) assert(on == false) end)
+        rawset(light, 'remove_light', function(self)
+            assert(not rawget(self, 'gone'), '重复熄灯')
+            rawset(self, 'gone', true)
+            M.lights[self] = nil
+        end)
+        M.lights[light] = true
+        M.lights_made = M.lights_made + 1
+        return light
+    end
+
     log = { info = function() end, warn = function() end, error = function(msg) error(msg, 0) end }
     y3 = strict({
         util = strict({ sortPairs = Mock.sorted }, 'y3.util'),
         config = { sync = {} },
         const = { KeyboardKey = setmetatable({}, { __index = function(_, k) return k end }),
-            RoleType = { USER = 1 }, RoleStatus = { PLAYING = 1 } },
+            RoleType = { USER = 1 }, RoleStatus = { PLAYING = 1 },
+            PointLightAttribute = strict({ ['颜色的R值'] = 'light_color_r', ['颜色的G值'] = 'light_color_g', ['颜色的B值'] = 'light_color_b',
+                ['光源范围'] = 'light_range', ['光源强度'] = 'light_intensity' }, 'PointLightAttribute') },
         player_group = strict({ get_all_players = function()
             return { pick = function() return M.players end }
         end }, 'y3.player_group'),
@@ -288,7 +362,7 @@ function Mock.install(opts)
                 if path ~= 'Main' then error('missing: ' .. path) end
                 M.widgets = M.widgets or {}
                 local function widget(parent)
-                    local n = { parent = parent, pid = player:get_id() }
+                    local n = { parent = parent, pid = player:get_id(), uid = #M.widgets + 1 }
                     function n:create_child(kind)
                         local child = widget(self)
                         child.kind = kind
@@ -300,13 +374,16 @@ function Mock.install(opts)
                     function n:set_pos(x,y) self.x,self.y = x,y end
                     function n:set_font_size(size) self.size = size end
                     function n:set_text_color_hex(color) self.color = color end
-                    function n:set_image(id) self.image=id end
-                    function n:set_image_color_hex(color,alpha) self.color,self.alpha = color,alpha end
+                    function n:set_image(id) assert(type(id) == 'number' and id > 0, '贴图编号错误') self.image=id end
+                    function n:set_image_color_hex(color,alpha)
+                        assert(type(color) == 'string' and #color == 6 and type(alpha) == 'number', '颜色参数错误')
+                        self.color,self.alpha = color,alpha
+                    end
                     function n:set_intercepts_operations(b) self.swallow = b end
-                    function n:set_text_alignment(h,v) self.align = h end
-                    function n:set_button_enable(b) self.enabled = b end
-                    function n:set_text(s) self.text = s end
-                    function n:set_visible(b) self.visible = b end
+                    function n:set_text_alignment(h,v) self.align, self.valign = h, v end
+                    function n:set_button_enable(b) assert(type(b) == 'boolean') self.enabled = b end
+                    function n:set_text(s) assert(type(s) == 'string') self.text = s end
+                    function n:set_visible(b) assert(type(b) == 'boolean') self.visible = b end
                     function n:add_fast_event(_,cb) self.click = cb end
                     M.widgets[#M.widgets + 1] = n
                     return n
@@ -341,6 +418,13 @@ function Mock.install(opts)
             M.particles = M.particles + 1
             return { remove = function() end }
         end }, 'y3.particle'),
+        light = strict({
+            create_point_light_at_point = function(p, height) assert(p.x and height) return new_light(p) end,
+            create_point_light_at_unit_socket = function(u, socket, height)
+                assert(u.type == 'unit' and type(socket) == 'string' and height)
+                return new_light(u)
+            end,
+        }, 'y3.light'),
         projectile = strict({ create = function(o)
             assert(o.key > 0 and o.target)
             M.projectiles = M.projectiles + 1

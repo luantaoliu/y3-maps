@@ -16,6 +16,7 @@ local HudBridge     = require(ROOT .. 'scripts.ui.hud_bridge')
 local ZombieAI      = require(ROOT .. 'scripts.core.zombie_ai')
 local ArchiveSystem = require(ROOT .. 'scripts.meta.archive_system')
 local SquadRescue   = require(ROOT .. 'scripts.core.squad_rescue')
+local HordeDirector = require(ROOT .. 'scripts.core.horde_director')
 
 local TimeDirector = {}
 
@@ -170,7 +171,7 @@ function TimeDirector.start()
 
     -- 按配置周期补充游荡丧尸（撤离期间暂停生态刷新，把性能留给撤离尸潮）
     y3.ltimer.loop(GameBalance.ZOMBIE_DIRECTOR.ambient_refill_sec, function()
-        if not State.started or State.ended or State.extraction.active then
+        if not State.started or State.ended or State.extraction.active or HordeDirector.is_relaxing() then
             return
         end
         replenish_ambient_zombies()

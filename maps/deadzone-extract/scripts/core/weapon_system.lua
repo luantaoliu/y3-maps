@@ -10,6 +10,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local BaseCfg            = require(ROOT .. 'configs.expedition')
 local MetaUnlocks        = require(ROOT .. 'configs.meta_unlocks')
 local Rarity             = require(ROOT .. 'configs.rarity')
 local Weapons            = require(ROOT .. 'configs.weapons')
@@ -305,8 +306,9 @@ local function roll_damage(pdata, zdata, wcfg, eff, dist)
     end
     if elite then
         raw = raw * eff.special_mult * mods.special_dmg_mult
-        if pdata.profile and pdata.profile.base and pdata.profile.base.lab then
-            raw = raw * 1.08
+        local lab = BaseCfg.building(pdata.profile, 'lab')
+        if lab then
+            raw = raw * (1 + lab.bonus)
         end
     end
     -- 小队集火与弱点标定

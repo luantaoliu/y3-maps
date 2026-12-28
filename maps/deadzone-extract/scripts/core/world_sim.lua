@@ -21,6 +21,7 @@ local HeatSystem    = require(ROOT .. 'scripts.core.heat_system')
 local WorldSim = {
     TICK = 0.2,
     on_player_mobility = nil, -- 由 main.lua 注入，避免依赖武器系统
+    on_breach          = nil, -- 有墙被炸开
 }
 
 local patch_fx = {} -- { patch = 介质片, fx = 特效句柄 }，介质提前消失时一起移除
@@ -198,6 +199,9 @@ function WorldSim.create()
         breach  = function(x, y, r)
             if City.breach(x, y, r) > 0 then
                 HudBridge.broadcast('墙体被炸开，露出了新的通路。')
+                if WorldSim.on_breach then
+                    WorldSim.on_breach()
+                end
             end
         end,
     })

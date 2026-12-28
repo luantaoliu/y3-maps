@@ -43,7 +43,7 @@ function WorldEvents.setup_for_current_map()
     vault.cfg = TacticalDepth.get_vault(State.current_map_id)
     vault.point = City.landmark_point('vault')
     vault.opened, vault.opening = false, false
-    vault.unit = Assets.create_unit(y3.player.get_by_id(1), 'vault_door', vault.point, 0)
+    vault.unit = Assets.create_fixture(y3.player.get_by_id(1), 'vault_door', vault.point, 0)
 end
 
 ---发给玩家一张当前地图的专属门禁钥匙卡（击杀特感/搜箱概率掉落或测试指令）
@@ -143,7 +143,7 @@ function WorldEvents.trigger_sos_event(near)
         return
     end
     sos.active, sos.point, sos.downloading = true, point, false
-    sos.unit = Assets.create_unit(y3.player.get_by_id(1), 'sos_radio', point, 0)
+    sos.unit = Assets.create_fixture(y3.player.get_by_id(1), 'sos_radio', point, 0)
     HudBridge.play_sfx_2d('sos_beep', nil)
     HudBridge.spawn_vfx('flare_red_smoke', point, { scale = 1.2, time = 90 })
     HudBridge.broadcast(string.format('|cFF38BDF8【无线电求救】%s 发现失联小队的电台。90 秒内按 F 启动下载并守 %d 秒，全队获得三选一。|r',
@@ -227,6 +227,18 @@ local function start_download()
         HudBridge.broadcast('|cFF4ADE80【数据回收完成】全队每人 +$2,500 并获得战术三选一。|r')
         PerkSystem.offer_squad('完成突发无线电救援')
     end)
+end
+
+---@return string?
+function WorldEvents.prompt(pdata)
+    local here = pdata.hero:get_point()
+    if vault.cfg and not vault.opened and not vault.opening and here:get_distance_with(vault.point) <= VAULT_REACH then
+        local cards = pdata.keycards and pdata.keycards[vault.cfg.key_id] or 0
+        return cards > 0 and 'F 刷卡开启' .. vault.cfg.vault_name or vault.cfg.vault_name .. '：缺门禁卡，C4 也能炸开'
+    end
+    if sos.active and not sos.downloading and here:get_distance_with(sos.point) <= SOS_REACH then
+        return 'F 启动电台下载'
+    end
 end
 
 ---F 键：密室刷卡或电台下载

@@ -30,7 +30,7 @@ local interactables = {}
 local function place(kind, unit_key, owner, point, fields)
     local obj = fields or {}
     obj.kind, obj.point = kind, point
-    obj.unit = Assets.create_unit(owner, unit_key, point, 0)
+    obj.unit = Assets.create_fixture(owner, unit_key, point, 0)
     interactables[#interactables + 1] = obj
     return obj
 end

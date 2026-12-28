@@ -11,6 +11,7 @@ local ROOT = (...):match('^(.*)scripts%.') or ''
 local PlatformStoreCfg = require(ROOT .. 'configs.platform_store')
 local LootAndContracts = require(ROOT .. 'configs.loot_and_contracts')
 local Fortifications   = require(ROOT .. 'configs.fortifications')
+local BaseCfg          = require(ROOT .. 'configs.expedition')
 local State            = require(ROOT .. 'scripts.core.state')
 local Tuning           = require(ROOT .. 'scripts.core.tuning')
 local HudBridge        = require(ROOT .. 'scripts.ui.hud_bridge')
@@ -36,6 +37,13 @@ local function get_today_key()
         return 'dev_day'
     end
     return tostring(math.floor((ts + 8 * 3600) / 86400))
+end
+
+---今天是第几天（东八区），每日任务据此换日；取不到服务器时间时为 0
+---@return integer
+function PlatformStore.today()
+    local ts = get_server_timestamp()
+    return ts > 0 and (ts + 8 * 3600) // 86400 or 0
 end
 
 ---判断玩家是否拥有某项 KK 平台商品（自动兼容永久/限时月卡/次数型 + 本地 mock 测试）
@@ -88,11 +96,12 @@ function PlatformStore.perk(player, field, default)
     return default
 end
 
----计算玩家当前营地实物仓库上限（基础 60 格 + 仓储中心 +15 + 月卡 +30 + 扩容卡 +60 = 最高 165 格！）
+---计算玩家当前营地实物仓库上限（基础 60 格 + 仓储中心最多 50 + 月卡 30 + 扩容卡 60 = 最高 200 格）
 ---@param pdata table
 ---@return integer
 function PlatformStore.get_stash_limit(pdata)
-    local limit = 60 + ((pdata and pdata.profile and pdata.profile.base and pdata.profile.base.storage) and 15 or 0)
+    local storage = BaseCfg.building(pdata and pdata.profile, 'storage')
+    local limit = 60 + (storage and storage.slots or 0)
     if not pdata or not pdata.player then
         return limit
     end
@@ -279,6 +288,8 @@ function PlatformStore.apply_player_perks(pdata)
             if prof.equipped_backpack == 'canvas_sling' then
                 prof.equipped_backpack = sc.grant_backpack
             end
+            prof.owned_backpacks = prof.owned_backpacks or {}
+            prof.owned_backpacks[sc.grant_backpack] = true
             HudBridge.notify(player, '|cFFFACC15【首充礼包到账！】获得 13格突击背包、M4A1蓝图、安全箱+1格 与 $10,000！|r')
         end
         if not pdata.applied_skus.starter_pack then

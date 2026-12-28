@@ -3,19 +3,29 @@
     ================================================================
     输入「城市规格 + 地形种子」，输出纯数据布局；不调用 y3 接口。
 
+    流程（每段一个文件）：
+      city_streets  裁一块真实老城区的街道骨架，地标占位，切小巷，连成一张网
+      city_lots     街廓盖成可进的楼、院子或实心楼
+      city_flow     路障、警报捷径、路边停车、物件位、感染者刷新位
+
     连通性由结构保证，不靠碰运气：
-      - 街区之间永远留出主干道，任何两个街区都能沿路走到；
-      - 模板里同一栋楼的门用同一个字母（D/E/F），每栋至少留一扇敞开。
+      - 走不到的路段一律用小巷接进主网；
+      - 每栋能进的楼至少有一扇敞开的临街门；
+      - 路障只在绕得过去时才放。
     单测会对大量种子做洪水填充复核。
 
-    模板字符：
-      #  承重墙      W  脆弱墙（可炸开）   D/E/F  门（敞开或封堵，按楼分组）
+    地标模板字符：
+      #  承重墙      W  脆弱墙（可炸开）   D/E/F  门（同一字母为一组，至少一扇敞开）
       .  室外地面    ,  室内地面           C      室内物资锚点
       P  街边物件位  Z  感染者刷新位       X      地标中心
+      S  安全屋的门（开局敞开，可由玩家关上）
 ]]
 
 local ROOT = (...):match('^(.*)world%.city_generator$') or ''
-local Prng = require(ROOT .. 'world.prng')
+local Prng    = require(ROOT .. 'world.prng')
+local Streets = require(ROOT .. 'world.city_streets')
+local Lots    = require(ROOT .. 'world.city_lots')
+local Flow    = require(ROOT .. 'world.city_flow')
 
 local CityGenerator = {}
 
@@ -26,161 +36,172 @@ CityGenerator.WEAK   = 2
 CityGenerator.SEALED = 3
 CityGenerator.DOOR   = 4
 
+---地面类型（layout.surface）：只影响长相，不影响通行
+CityGenerator.SURFACES = { [0] = 'solid', 'lane', 'street', 'main', 'landmark', 'indoor', 'yard' }
+
 local DOOR_GROUPS = { D = true, E = true, F = true }
 
----把模板顺时针旋转 turns 个 90 度
----@param rows string[]
----@param turns integer
----@return string[]
-function CityGenerator.rotate(rows, turns)
-    for _ = 1, turns % 4 do
-        local n = #rows
-        local out = {}
-        for y = 1, n do
-            local line = {}
-            for x = 1, n do
-                line[x] = rows[n + 1 - x]:sub(y, y)
+CityGenerator.rotate = Streets.rotate
+
+---把一个地标模板落到格子上
+local function stamp_site(ctx, rng, site)
+    local layout, w, lm = ctx.layout, ctx.w, site.cfg
+    local groups, order = {}, {}
+    local safe = { key = lm.key, district = lm.district, doors = {}, floor = {} }
+    for y = site.y0, site.y0 + site.th - 1 do
+        for x = site.x0, site.x0 + site.tw - 1 do
+            local i = y * w + x + 1
+            local ch = ctx.mark[i]
+            local px, py = ctx.center(i)
+            local indoor = ch == ',' or ch == 'C'
+            ctx.surface[i] = indoor and 5 or 4
+            if ch == '#' then
+                ctx.cells[i], ctx.surface[i] = CityGenerator.WALL, 0
+            elseif ch == 'W' then
+                ctx.cells[i] = CityGenerator.WEAK
+            elseif ch == 'S' then
+                ctx.cells[i] = CityGenerator.DOOR
+                table.insert(safe.doors, i)
+            elseif DOOR_GROUPS[ch] then
+                if not groups[ch] then
+                    groups[ch] = {}
+                    order[#order + 1] = ch
+                end
+                table.insert(groups[ch], { index = i, x = px, y = py })
+            elseif ch == 'X' then
+                layout.landmarks[lm.key] = { x = px, y = py, district = lm.district }
+                safe.x, safe.y = px, py
             end
-            out[y] = table.concat(line)
+            if ch == 'C' then
+                table.insert(layout.crates, { x = px, y = py, district = lm.district, theme = site.theme })
+            end
+            if indoor or ch == 'X' then
+                table.insert(safe.floor, i)
+            end
         end
-        rows = out
     end
-    return rows
+    for _, name in ipairs(order) do
+        for n, door in ipairs(rng:shuffle(groups[name])) do
+            local open = n == 1 or not rng:chance(ctx.spec.sealed_permille)
+            ctx.cells[door.index] = open and CityGenerator.DOOR or CityGenerator.SEALED
+            layout.doors[#layout.doors + 1] = { x = door.x, y = door.y, open = open }
+        end
+    end
+    if #safe.doors > 0 then
+        layout.safehouses[#layout.safehouses + 1] = safe
+    end
 end
 
----@param spec table
----@param bx integer
----@param by integer
----@param corner table 出生角 { 0|1, 0|1 }
----@param sides string[] 另外两个角的片区
----@return string district
-local function district_of(spec, bx, by, corner, sides)
-    local mid = (spec.blocks - 1) // 2
-    if bx == mid or by == mid then
-        return spec.trunk_district
-    end
-    local cx, cy = bx > mid and 1 or 0, by > mid and 1 or 0
-    if cx == corner[1] and cy == corner[2] then
-        return spec.spawn_district
-    elseif cx ~= corner[1] and cy ~= corner[2] then
-        return spec.core_district
-    end
-    return cx ~= corner[1] and sides[1] or sides[2]
-end
+local TRIES = 10
 
----@param spec table 见 configs/city_blocks.lua
----@param seed integer
----@return table layout
-function CityGenerator.generate(spec, seed)
-    local rng = Prng.new(seed)
+---@param stream integer 真正驱动随机的数，第一次就是种子本身
+local function build(spec, seed, stream, styles)
+    local rng = Prng.new(stream)
     local macro = rng:fork('macro')
-    local blocks_rng = rng:fork('blocks')
-
-    local n, bsize, road = spec.blocks, spec.block_cells, spec.road_cells
-    local pitch = bsize + road
-    local width = n * pitch + road
-    local cell = spec.cell_size
-    local origin = -(width * cell) // 2
+    local w, cell = spec.width, spec.cell_size
+    local origin = -(w * cell) // 2
 
     local layout = {
-        seed = seed, width = width, cell = cell, origin = origin,
-        cells = {}, blocks = {}, crates = {}, prop_slots = {}, spawns = {}, landmarks = {}, doors = {},
+        seed = seed, width = w, cell = cell, origin = origin,
+        cells = {}, surface = {}, zone = {}, skins = {},
+        blocks = {}, crates = {}, prop_slots = {}, spawns = {}, landmarks = {}, doors = {},
+        safehouses = {}, gates = {}, barricades = {}, covers = {},
+        corner = { macro:int(0, 1), macro:int(0, 1) },
     }
-    for i = 1, width * width do
-        layout.cells[i] = CityGenerator.OPEN
-    end
-
-    local function center(ix, iy)
-        return origin + ix * cell + cell // 2, origin + iy * cell + cell // 2
-    end
-
-    -- 1. 宏观洗牌：出生角、核心对角、两侧片区互换
-    local corner = { macro:int(0, 1), macro:int(0, 1) }
+    -- 宏观洗牌：出生角、核心对角、两侧片区互换；中间一条十字带是商圈
+    local corner = layout.corner
     local sides = macro:shuffle({ spec.side_districts[1], spec.side_districts[2] })
-    local by_district = {}
-    for by = 0, n - 1 do
-        for bx = 0, n - 1 do
-            local block = { bx = bx, by = by, district = district_of(spec, bx, by, corner, sides) }
-            layout.blocks[#layout.blocks + 1] = block
-            local list = by_district[block.district] or {}
-            by_district[block.district] = list
-            list[#list + 1] = block
+    local lo, hi = (w - spec.trunk_cells) // 2, (w + spec.trunk_cells) // 2
+    local ctx = {
+        spec = spec, w = w, layout = layout, corner = corner,
+        cells = layout.cells, surface = layout.surface, zone = layout.zone,
+        plan = {}, mark = {}, used = {}, sites = {},
+    }
+    function ctx.district_at(x, y)
+        if (x >= lo and x < hi) or (y >= lo and y < hi) then
+            return spec.trunk_district
         end
+        local cx, cy = x >= hi and 1 or 0, y >= hi and 1 or 0
+        if cx == corner[1] and cy == corner[2] then
+            return spec.spawn_district
+        elseif cx ~= corner[1] and cy ~= corner[2] then
+            return spec.core_district
+        end
+        return cx ~= corner[1] and sides[1] or sides[2]
+    end
+    function ctx.center(index)
+        return origin + (index - 1) % w * cell + cell // 2, origin + (index - 1) // w * cell + cell // 2
+    end
+    function ctx.outside(index)
+        return Streets.walkable(ctx, index)
     end
 
-    -- 2. 地标落位：每个地标占一个本片区街区
-    for _, lm in ipairs(spec.landmarks) do
-        local free = {}
-        for _, b in ipairs(by_district[lm.district]) do
-            if not b.landmark then
-                free[#free + 1] = b
-            end
-        end
-        local block = macro:pick(free)
-        block.landmark = lm.key
-        block.template = lm.template
-    end
-
-    -- 3. 街区预制块：主题、模板、旋转、门洞
-    for _, block in ipairs(layout.blocks) do
-        local themes = spec.districts[block.district].themes
-        block.theme = blocks_rng:weighted(themes)
-        local pool = spec.templates[block.template or block.theme]
-        block.template_index = blocks_rng:int(1, #pool)
-        block.turns = blocks_rng:int(0, 3)
-        local rows = CityGenerator.rotate(pool[block.template_index], block.turns)
-        local ox, oy = road + block.bx * pitch, road + block.by * pitch
-        block.x, block.y = center(ox + bsize // 2, oy + bsize // 2)
-        local groups, group_order = {}, {}
-
-        for ry = 0, bsize - 1 do
-            for rx = 0, bsize - 1 do
-                local ch = rows[ry + 1]:sub(rx + 1, rx + 1)
-                local ix, iy = ox + rx, oy + ry
-                local index = iy * width + ix + 1
-                local x, y = center(ix, iy)
-                if ch == '#' then
-                    layout.cells[index] = CityGenerator.WALL
-                elseif ch == 'W' then
-                    layout.cells[index] = CityGenerator.WEAK
-                elseif DOOR_GROUPS[ch] then
-                    if not groups[ch] then
-                        groups[ch] = {}
-                        group_order[#group_order + 1] = ch
-                    end
-                    table.insert(groups[ch], { index = index, x = x, y = y })
-                elseif ch == 'C' then
-                    layout.crates[#layout.crates + 1] = { x = x, y = y, district = block.district, theme = block.theme }
-                elseif ch == 'P' then
-                    layout.prop_slots[#layout.prop_slots + 1] = { x = x, y = y, district = block.district, theme = block.theme }
-                elseif ch == 'Z' then
-                    layout.spawns[#layout.spawns + 1] = { x = x, y = y, district = block.district }
-                elseif ch == 'X' and block.landmark then
-                    layout.landmarks[block.landmark] = { x = x, y = y, district = block.district }
-                end
-            end
-        end
-
-        for _, name in ipairs(group_order) do
-            local doors = blocks_rng:shuffle(groups[name])
-            for i, door in ipairs(doors) do
-                local open = i == 1 or not blocks_rng:chance(spec.sealed_permille)
-                layout.cells[door.index] = open and CityGenerator.DOOR or CityGenerator.SEALED
-                layout.doors[#layout.doors + 1] = { x = door.x, y = door.y, open = open }
+    -- 1. 街道
+    local streets = rng:fork('streets')
+    Streets.crop(ctx, streets, styles)
+    Streets.place_landmarks(ctx, streets)
+    Streets.carve_lanes(ctx, streets)
+    Streets.link_dead_ends(ctx, streets)
+    local first = ctx.sites[1]
+    for y = first.y0, first.y0 + first.th - 1 do
+        for x = first.x0, first.x0 + first.tw - 1 do
+            if ctx.mark[y * w + x + 1] == 'X' then
+                Streets.connect(ctx, y * w + x + 1)
             end
         end
     end
 
-    layout.corner = corner
+    -- 2. 盖楼
+    for i = 1, w * w do
+        local p = ctx.plan[i]
+        ctx.cells[i] = p == -1 and CityGenerator.WALL or CityGenerator.OPEN
+        ctx.surface[i] = math.max(0, p)
+        ctx.zone[i] = ctx.zone[i] or ctx.district_at((i - 1) % w, (i - 1) // w)
+    end
+    local lots = rng:fork('blocks')
+    for _, site in ipairs(ctx.sites) do
+        site.theme = lots:weighted(spec.districts[site.cfg.district].themes)
+        stamp_site(ctx, lots, site)
+    end
+    Lots.build(ctx, lots)
+
+    -- 3. 动线
+    local flow = rng:fork('flow')
+    Flow.block_streets(ctx, flow)
+    Flow.break_sight(ctx)
+    Flow.park_cars(ctx, flow)
+    Flow.top_up_crates(ctx, flow)
+    Flow.prop_slots(ctx, flow)
+    Flow.spawns(ctx, flow)
 
     -- 4. 只能炸开才进得去的锚点标成 hidden，交给上层当密室奖励，绝不放普通物资
-    local road_x, road_y = center(0, 0)
-    local reached = CityGenerator.flood(layout, road_x, road_y)
+    local spawn = layout.landmarks.squad_spawn
+    local reached = CityGenerator.flood(layout, spawn.x, spawn.y)
     for _, crate in ipairs(layout.crates) do
         local _, index = CityGenerator.cell_at(layout, crate.x, crate.y)
         crate.hidden = not reached[index]
     end
     return layout
+end
+
+---约千分之二的种子裁到的窗口放不下地标或接不通路，换一条随机流重来；同一个种子永远得到同一座城
+---@param spec table 见 configs/city_blocks.lua
+---@param seed integer
+---@param styles string[]? 允许使用的街道骨架，不给就全部可用
+---@return table layout
+function CityGenerator.generate(spec, seed, styles)
+    local why
+    for try = 0, TRIES - 1 do
+        local ok, result = pcall(build, spec, seed, try == 0 and seed or Prng.hash(seed, 'retry' .. try), styles)
+        if ok then
+            return result
+        end
+        why = type(result) == 'table' and result.no_fit
+        if not why then
+            error(result, 0)
+        end
+    end
+    error(string.format('种子 %d 试了 %d 次都盖不出城：%s', seed, TRIES, why))
 end
 
 ---按「物理搭子」规则摆放街边物件：先定主件，再在战术半径内补能与它起反应的伴生件
@@ -309,7 +330,7 @@ function CityGenerator.fingerprint(layout)
     for _, c in ipairs(layout.cells) do
         feed(c)
     end
-    for _, list in ipairs({ layout.crates, layout.prop_slots, layout.spawns }) do
+    for _, list in ipairs({ layout.crates, layout.prop_slots, layout.spawns, layout.gates, layout.covers }) do
         for _, p in ipairs(list) do
             feed(p.x)
             feed(p.y)
@@ -343,27 +364,67 @@ function CityGenerator.flood(layout, x, y)
     return reached
 end
 
----把实心单元格合并成横/竖长条，减少需要创建的墙体数量
----@return table[] runs { x, y, cells, vertical, kind }
+---从某点出发到每一格的步数
+---@return table<integer, integer> steps 以单元格下标为键，走不到的没有记录
+function CityGenerator.distances(layout, x, y)
+    local _, start = CityGenerator.cell_at(layout, x, y)
+    local w = layout.width
+    local steps, queue, head = { [start] = 0 }, { start }, 1
+    while queue[head] do
+        local i = queue[head]
+        head = head + 1
+        local col = (i - 1) % w
+        for k = 1, 4 do
+            local j = i + (k == 1 and 1 or k == 2 and -1 or k == 3 and w or -w)
+            local wraps = (k == 1 and col == w - 1) or (k == 2 and col == 0)
+            if not wraps and layout.cells[j] and not steps[j] and not CityGenerator.is_solid(layout, j) then
+                steps[j] = steps[i] + 1
+                queue[#queue + 1] = j
+            end
+        end
+    end
+    return steps
+end
+
+---越界算实心
+function CityGenerator.is_solid(layout, index)
+    local c = layout.cells[index]
+    return c ~= CityGenerator.OPEN and c ~= CityGenerator.DOOR
+end
+
+---把实心单元格合并成横/竖长条，减少需要创建的墙体数量。
+---四面八方全是墙的格子看不见也走不到，直接跳过。
+---@return table[] runs { x, y, cells, vertical, kind, skin }
 function CityGenerator.wall_runs(layout)
     local w = layout.width
     local taken, runs = {}, {}
-    local function solid(ix, iy, kind)
+    for iy = 0, w - 1 do
+        for ix = 0, w - 1 do
+            local buried = true
+            for dy = math.max(0, iy - 1), math.min(w - 1, iy + 1) do
+                for dx = math.max(0, ix - 1), math.min(w - 1, ix + 1) do
+                    buried = buried and layout.cells[dy * w + dx + 1] == CityGenerator.WALL
+                end
+            end
+            taken[iy * w + ix + 1] = buried or nil
+        end
+    end
+    local function solid(ix, iy, kind, skin)
         if ix >= w or iy >= w then
             return false
         end
         local index = iy * w + ix + 1
-        return not taken[index] and layout.cells[index] == kind
+        return not taken[index] and layout.cells[index] == kind and layout.skins[index] == skin
     end
     for iy = 0, w - 1 do
         for ix = 0, w - 1 do
-            local kind = layout.cells[iy * w + ix + 1]
+            local kind, skin = layout.cells[iy * w + ix + 1], layout.skins[iy * w + ix + 1]
             local blocking = kind ~= CityGenerator.OPEN and kind ~= CityGenerator.DOOR
             if blocking and not taken[iy * w + ix + 1] then
                 local h, v = 1, 1
                 if kind == CityGenerator.WALL then
-                    while solid(ix + h, iy, kind) do h = h + 1 end
-                    while solid(ix, iy + v, kind) do v = v + 1 end
+                    while solid(ix + h, iy, kind, skin) do h = h + 1 end
+                    while solid(ix, iy + v, kind, skin) do v = v + 1 end
                 end
                 local vertical = v > h
                 local len = vertical and v or h
@@ -374,7 +435,7 @@ function CityGenerator.wall_runs(layout)
                 runs[#runs + 1] = {
                     x = layout.origin + ix * layout.cell + layout.cell // 2 + (vertical and 0 or span),
                     y = layout.origin + iy * layout.cell + layout.cell // 2 + (vertical and span or 0),
-                    cells = len, vertical = vertical, kind = kind,
+                    cells = len, vertical = vertical, kind = kind, skin = skin,
                 }
             end
         end

@@ -18,6 +18,7 @@ local ZombieAI       = require(ROOT .. 'scripts.core.zombie_ai')
 local WeaponSystem   = require(ROOT .. 'scripts.core.weapon_system')
 local Inventory      = require(ROOT .. 'scripts.core.inventory_system')
 local MapMechanics   = require(ROOT .. 'scripts.core.map_mechanics')
+local Safehouse      = require(ROOT .. 'scripts.core.safehouse')
 local Hud            = require(ROOT .. 'scripts.ui.hud_bridge')
 
 local Expedition = {}
@@ -68,8 +69,19 @@ function Expedition.route(p)
             string.format(' ×%.2f，常规需 %d 秒', e.reward_mult, e.prep_seconds + e.hold_seconds))
     end
     report(p, '通讯支点', City.landmark_point('comms_hub'), '，接入可呼叫空中支援')
-    for _, site in ipairs(sites) do
-        if not site.done and (site.open or p.profile.base.intel) then
+    local rest
+    for _, house in ipairs(Safehouse.list()) do
+        local here = p.hero:get_point()
+        if house.transit and not house.served[p.player_id]
+            and (not rest or house.point:get_distance_with(here) < rest.point:get_distance_with(here)) then
+            rest = house
+        end
+    end
+    if rest then
+        report(p, rest.name, rest.point, '，可领补给、关门休整')
+    end
+    for _, site in ipairs(Expedition.known_sites(p)) do
+        if not site.done then
             report(p, site.cfg.name, site.point, site.open and '，按 F 启动' or '，' .. Hud.format_time(site.at) .. ' 开放')
         end
     end
@@ -118,6 +130,34 @@ local function claim(site, p)
     end
 end
 
+---@return string?
+function Expedition.prompt(p)
+    for _, site in ipairs(sites) do
+        if site.open and not site.done and p.hero:get_point():get_distance_with(site.point) <= 340 then
+            if site.secured then
+                return 'F 领取' .. site.cfg.name .. '的货物'
+            elseif site.cfg.price then
+                return 'F 花 $' .. site.cfg.price .. ' 交易'
+            elseif site.progress then
+                return string.format('守点中，还差 %d 秒', site.cfg.seconds - site.progress)
+            end
+            return 'F 启动' .. site.cfg.name .. '（会引来尸群）'
+        end
+    end
+end
+
+---这名玩家知道位置的事件点：已开放的，加上情报中心提前侦察到的
+---@return table[]
+function Expedition.known_sites(p)
+    local intel, list = Config.building(p.profile, 'intel'), {}
+    for _, site in ipairs(sites) do
+        if site.open or intel then
+            list[#list + 1] = site
+        end
+    end
+    return list
+end
+
 function Expedition.interact(p)
     for _, site in ipairs(sites) do
         if site.open and not site.done and p.hero:get_point():get_distance_with(site.point) <= 340 then
@@ -157,7 +197,7 @@ local function tick(site)
             return
         end
         site.open = true
-        site.unit = Assets.create_unit(y3.player.get_by_id(1), 'loot_crate', site.point, 0)
+        site.unit = Assets.create_fixture(y3.player.get_by_id(1), 'loot_crate', site.point, 0)
         Hud.spawn_vfx('flare_red_smoke', site.point, { time = 60, scale = 1.3 })
         Hud.broadcast('【无线电】' .. describe(site) .. '，靠近按 F。')
     end
@@ -187,17 +227,22 @@ function Expedition.start()
     for i = 1, #Config.sites do
         pool[i] = i
     end
+    local early = 1
+    for _, p in ipairs(State.get_active_players()) do
+        local intel = Config.building(p.profile, 'intel')
+        early = math.min(early, intel and intel.early or 1)
+    end
     for _, at in ipairs(Config.open_times[State.game_mode_id]) do
         local cfg = Config.sites[table.remove(pool, math.random(1, #pool))]
         local lm = City.landmark(cfg.landmark)
-        sites[#sites + 1] = { cfg = cfg, at = at, x = lm.x, y = lm.y, point = City.landmark_point(cfg.landmark) }
+        sites[#sites + 1] = { cfg = cfg, at = math.floor(at * early), x = lm.x, y = lm.y, point = City.landmark_point(cfg.landmark) }
     end
     if State.current_map_cfg.rules.require_power_key then
         ZombieAI.spawn_one('tyrant', City.landmark_point('extract_helipad'))
         Hud.broadcast('停机坪有守门暴君，击杀后夺取电源密钥。按 M 查看方位。')
     end
     for _, p in ipairs(State.get_active_players()) do
-        if p.profile.base.intel then
+        if Config.building(p.profile, 'intel') then
             Expedition.route(p)
         end
     end

@@ -258,6 +258,23 @@ local function repair(pdata, fdata)
     return true
 end
 
+---@return string?
+function FortificationSystem.prompt(pdata)
+    local here = pdata.hero:get_point()
+    for _, fdata in y3.util.sortPairs(State.fortifications) do
+        if fdata.unit:is_alive() and fdata.point:get_distance_with(here) <= INTERACT_RANGE then
+            local cfg = fdata.cfg
+            if fdata.charges_left and fdata.charges_left > 0 then
+                return 'F 从' .. cfg.name .. '补弹'
+            elseif cfg.ammo_supply and fdata.ammo_left < fdata.max_ammo_cap and (pdata.ammo[cfg.ammo_supply] or 0) >= REARM_COST then
+                return 'F 给' .. cfg.name .. '装弹'
+            elseif fdata.unit:get_hp() < fdata.unit:get_attr('最大生命') * 0.95 then
+                return 'F 维修' .. cfg.name
+            end
+        end
+    end
+end
+
 ---F 键：弹药箱 > 炮台补弹 > 维修
 ---@return boolean
 function FortificationSystem.interact_nearby(pdata)

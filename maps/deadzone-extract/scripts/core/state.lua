@@ -41,6 +41,8 @@ local State = {
     world              = nil,   -- 理化反应世界，由 WorldSim.create 建立
     air_strikes        = 0,     -- 小队持有的空中支援次数
     pending_hordes     = 0,     -- 正在分帧刷出的尸潮批数
+    director_phase     = 'calm', -- 尸潮导演阶段，见 horde_director.lua
+    flow_stats         = { safehouses = 0, gates = 0, rushes = 0, held = 0 }, -- 本局抵达安全屋、开捷径、来袭和守住的尸潮次数
 
     ---@type table<integer, table> 玩家 ID -> 幸存者运行时数据
     players            = {},

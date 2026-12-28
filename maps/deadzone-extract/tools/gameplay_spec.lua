@@ -22,21 +22,12 @@ end })
 local function raid(opts)
     opts = opts or {}
     math.randomseed(opts.rng or 7)
-    if opts.assets then
-        local ids = require('configs.editor_ids')
-        local n = 900
-        for _, cat in ipairs({ 'units', 'models', 'props', 'projectiles', 'vfx', 'sfx' }) do
-            for k, v in Mock.sorted(ids[cat]) do
-                n = n + 1
-                if opts.assets == 'bound' then
-                    ids[cat][k] = v == 0 and n or v
-                elseif k ~= 'survivor_hero' then
-                    ids[cat][k] = 0
-                end
-            end
-        end
+    local bindings = Mock.bind_assets(opts.assets)
+    if opts.bind then
+        opts.bind(bindings)
     end
-    local M = Mock.install({ players = opts.players or 1, saves = opts.saves })
+    local M = Mock.install({ players = opts.players or 1, saves = opts.saves, dynamic_ui = opts.dynamic_ui })
+    M.packs = bindings
     require('scripts.main')
     local State = require('scripts.core.state')
     M.start()
@@ -172,6 +163,31 @@ for _, e in ipairs({ { 1, 1 }, { 1, 2 }, { 1, 3 }, { 1, 4 }, { 2, 2 }, { 2, 3 },
     CASES[string.format('撤离全流程_图%d_%d号点', e[1], e[2])] = function()
         extraction_flow(e[1], e[2])
     end
+end
+
+---营地界面：第 pid 名玩家的界面状态、按下某个按钮
+local function lobby(pid)
+    return require('scripts.ui.lobby_ui').screen(pid)
+end
+
+local function press(pid, key)
+    local node = assert(lobby(pid).view.nodes[key], '没有按钮 ' .. key)
+    if node.visible ~= false and node.enabled ~= false then
+        node.click()
+    end
+end
+
+---只到营地，不出发
+local function camp(options)
+    options = options or {}
+    options.players = options.players or 1
+    options.dynamic_ui = true
+    math.randomseed(1)
+    local M = Mock.install(options)
+    require('scripts.main')
+    M.start()
+    local State = require('scripts.core.state')
+    return M, State, State.players[1]
 end
 
 CASES['撤离波次逐点递进'] = function()
@@ -514,7 +530,7 @@ CASES['码头常驻积水且不会自己干掉'] = function()
     local City, water = require('scripts.core.city'), State.current_map_cfg.standing_water
     assert(#City.pools == water.count, '积水数量不对：' .. #City.pools)
     local p = City.pools[1]
-    assert(City.block_at(p.x, p.y).district == water.district, '积水不在码头片区')
+    assert(City.district_at(p.x, p.y) == water.district, '积水不在码头片区')
     local patch = State.world:medium_tag_at(p.x, p.y, 'conductivity')
     assert(patch and patch.medium == 'water')
     M.advance(120)
@@ -846,8 +862,8 @@ CASES['同一种子重现城市与战报'] = function()
     local M, State = raid({ seed = 582914, assets = 'bound' })
     local City = require('scripts.core.city')
     local blocks = require('configs.city_blocks')
-    assert(Gen.fingerprint(City.layout) == Gen.fingerprint(Gen.generate(blocks, 582914)), '-seed 没有重现城市')
-    assert(Gen.fingerprint(City.layout) ~= Gen.fingerprint(Gen.generate(blocks, 582915)))
+    assert(Gen.fingerprint(City.layout) == Gen.fingerprint(Gen.generate(blocks, 582914, State.current_map_cfg.skeletons)), '-seed 没有重现城市')
+    assert(Gen.fingerprint(City.layout) ~= Gen.fingerprint(Gen.generate(blocks, 582915, State.current_map_cfg.skeletons)))
     M.advance(1)
     local shown = false
     for _, text in Mock.sorted(M.ui) do
@@ -855,6 +871,219 @@ CASES['同一种子重现城市与战报'] = function()
     end
     assert(shown, '界面上没有显示种子')
     assert(State.current_map_id == 1)
+end
+
+CASES['导入场景后城市固定，墙有碰撞但不重复摆模型'] = function()
+    package.preload['configs.baked_city'] = function() return { map = 1, seed = 582941 } end
+    local made, cars = {}, 0
+    local scene = require('configs.scene_models')
+    DeadzoneSceneModel = function(id)
+        made[id] = (made[id] or 0) + 1
+        return { remove = function() end }
+    end
+    -- 换了图、换了种子，城市也必须还是摆在编辑器里的那一座
+    local M, State = raid({ map = 2, seed = 123456 })
+    local Gen, City = require('shared.scripts.world.city_generator'), require('scripts.core.city')
+    local want = Gen.generate(require('configs.city_blocks'), 582941, require('configs.maps_roster').get(1).skeletons)
+    assert(Gen.fingerprint(City.layout) == Gen.fingerprint(want), '城市没有固定成导入的那一座')
+    M.advance(20)
+    for i, kind in ipairs(want.cells) do
+        assert(City.layout.cells[i] == kind, '有墙被当成没绑定的墙打开了：第 ' .. i .. ' 格')
+        cars = cars + (want.skins[i] == 'car' and 1 or 0)
+    end
+    assert(cars > 0 and M.collisions > 500, '墙没有碰撞')
+    assert(not made[scene.car] and not made[scene.lamp] and not made[scene.road], '编辑器里已有的街景又摆了一遍')
+    assert(made[scene.wall_weak] or made[scene.door_sealed], '能炸开的墙和门没有摆出来')
+    assert(#City.props > 0 and next(State.players), '街边物件没有刷出来')
+end
+
+-- ============================================================================
+-- 动线：安全屋、警报捷径、尸潮导演
+-- ============================================================================
+
+CASES['安全屋领补给关门回血再被撞开'] = function()
+    local M, State = raid({ assets = 'bound', players = 2 })
+    local City = require('scripts.core.city')
+    local Safehouse = require('scripts.core.safehouse')
+    local Hotkeys = require('scripts.input.hotkeys')
+    local Flow = require('configs.survival_flow').safehouse
+    M.advance(3)
+    local p, q = State.players[1], State.players[2]
+    local cash = p.cash_earned
+    goto_landmark(State, 'safehouse_1')
+    clear_zombies(State)
+    M.advance(1.2)
+    assert(p.cash_earned == cash + Flow.bounty and State.flow_stats.safehouses == 1, '抵达安全屋没有发赏金')
+    local house
+    for _, h in ipairs(Safehouse.list()) do
+        house = h.key == 'safehouse_1' and h or house
+    end
+    local function press_until(want)
+        for _ = 1, 6 do
+            if Hotkeys.prompt(p) and Hotkeys.prompt(p):find(want, 1, true) then
+                return true
+            end
+            clear_zombies(State)
+            M.key('F')
+            M.advance(4)
+        end
+    end
+    assert(press_until('领取补给'), '屋里没有补给提示：' .. tostring(Hotkeys.prompt(p)))
+    local kind = require('configs.weapons').get(p.weapons[1].weapon_id).ammo_type
+    p.ammo[kind] = 0
+    M.key('F')
+    M.advance(Flow.supply_sec + 0.3)
+    assert(p.ammo[kind] > 0 and house.served[1] and not house.served[2], '补给柜没给弹药或者被队友领走')
+    assert(Hotkeys.prompt(p) == 'F 关门休整', tostring(Hotkeys.prompt(p)))
+    -- 感染者堵在门口时关不上
+    local dx, dy = City.cell_center(house.doors[1])
+    dummy(M, State, 'walker', dx, dy)
+    M.key('F')
+    M.advance(Flow.close_sec + 0.3)
+    assert(not house.closed, '门口站着感染者也关上了门')
+    clear_zombies(State)
+    p.hero.hp = 40
+    M.key('F')
+    M.advance(Flow.close_sec + 0.3)
+    assert(house.closed and City.is_blocked(dx, dy), '门没有关上')
+    clear_zombies(State)
+    M.advance(8)
+    assert(p.hero.hp > 60 and Safehouse.all_inside(), '关门后没有回血')
+    assert(require('scripts.core.horde_director').is_relaxing(), '全队进屋后导演没有停手')
+    M.advance(Flow.hold_sec)
+    assert(not house.closed and not City.is_blocked(dx, dy), '超过时限门还没被撞开')
+    assert(Hotkeys.prompt(p):find('门还在修', 1, true), '刚撞开又能关门')
+    assert(q.alive)
+end
+
+CASES['安全屋的门被炸开后不再当作关着'] = function()
+    local M, State = raid({ assets = 'bound' })
+    local City, Safehouse = require('scripts.core.city'), require('scripts.core.safehouse')
+    local p = State.players[1]
+    M.advance(3)
+    goto_landmark(State, 'safehouse_1')
+    clear_zombies(State)
+    M.advance(1.2)
+    local house
+    for _, h in ipairs(Safehouse.list()) do
+        house = h.key == 'safehouse_1' and h or house
+    end
+    for _ = 1, 8 do
+        if house.closed then break end
+        clear_zombies(State)
+        M.key('F')
+        M.advance(4)
+    end
+    assert(house.closed and Safehouse.all_inside(), '门没有关上')
+    local x, y = City.cell_center(house.doors[1])
+    State.world.ports.breach(x, y, 60)
+    assert(not house.closed and not Safehouse.all_inside(), '门炸没了还算躲在屋里')
+    for _, index in ipairs(house.doors) do
+        assert(not City.is_sealed(index), '另一道门还封着')
+    end
+    clear_zombies(State)
+    p.hero.hp = 40
+    M.advance(3)
+    assert(p.hero.hp <= 45, '门没了还在回血')
+end
+
+CASES['没有门模型的城市安全屋不会出现隐形墙'] = function()
+    local M, State = raid({ assets = 'zero' })
+    local City = require('scripts.core.city')
+    local Safehouse = require('scripts.core.safehouse')
+    M.advance(3)
+    goto_landmark(State, 'squad_spawn')
+    clear_zombies(State)
+    for _ = 1, 8 do
+        M.key('F')
+        M.advance(4)
+        clear_zombies(State)
+    end
+    for _, house in ipairs(Safehouse.list()) do
+        assert(not house.closed)
+        for _, index in ipairs(house.doors) do
+            assert(not City.is_blocked(City.cell_center(index)))
+        end
+    end
+    assert(#require('scripts.core.alarm_gates').list() == 0, '没有闸门模型却登记了捷径')
+end
+
+---@return table gate, table M, table State
+local function at_gate(seed)
+    local M, State = raid({ assets = 'bound', seed = seed })
+    M.advance(3)
+    local gate = require('scripts.core.alarm_gates').list()[1]
+    assert(gate, '这个种子没有警报捷径')
+    local City = require('scripts.core.city')
+    local w = City.layout.width
+    local step = gate.cells[2] - gate.cells[1] == 1 and w or 1
+    clear_zombies(State)
+    State.players[1].hero:set_point(M.point(City.cell_center(gate.cells[1] + step)))
+    State.players[1].hero.attrs['最大生命'], State.players[1].hero.hp = 1e9, 1e9
+    return gate, M, State
+end
+
+CASES['警报捷径开门通路并从巷子里引来尸潮'] = function()
+    local gate, M, State = at_gate(582914)
+    local City = require('scripts.core.city')
+    local Hotkeys = require('scripts.input.hotkeys')
+    local x, y = City.cell_center(gate.cells[1])
+    assert(City.is_blocked(x, y) and Hotkeys.prompt(State.players[1]):find('警报闸门', 1, true))
+    M.key('F')
+    M.advance(1)
+    assert(not gate.opened, '读条没走完就开了门')
+    M.advance(3)
+    assert(gate.opened and not City.is_blocked(x, y) and State.flow_stats.gates == 1)
+    M.advance(5)
+    local n = 0
+    for _, z in Mock.sorted(State.zombies) do
+        n = n + (z.unit:is_alive() and 1 or 0)
+    end
+    assert(n >= 8, '警报没有引来尸潮，只有 ' .. n)
+end
+
+CASES['闸门被炸开也会拉响警报'] = function()
+    local gate, M, State = at_gate(582914)
+    State.world:burst('breach_charge', gate.point:get_x(), gate.point:get_y(), {})
+    M.advance(1.5)
+    assert(gate.opened and said(M, '闸门被炸开'), '炸开闸门没有警报')
+end
+
+CASES['导演按平静施压尸潮喘息循环'] = function()
+    local M, State = raid({ assets = 'bound', players = 2 })
+    for _, p in Mock.sorted(State.players) do
+        p.hero.attrs['最大生命'], p.hero.hp = 1e9, 1e9
+    end
+    local Director = require('scripts.core.horde_director')
+    local seen, order = {}, {}
+    for _ = 1, 420 do
+        M.advance(1)
+        if State.director_phase ~= order[#order] then
+            order[#order + 1] = State.director_phase
+            seen[State.director_phase] = true
+        end
+        assert(State.count_alive_zombies() <= require('configs.game_balance').ZOMBIE_DIRECTOR.alive_cap)
+        if seen.rush and seen.relax then break end
+    end
+    assert(seen.calm and seen.build and seen.rush and seen.relax, '阶段不完整：' .. table.concat(order, ' '))
+    assert(order[1] == 'calm' and order[2] == 'build' and State.flow_stats.rushes >= 1)
+    assert(Director.is_relaxing() and said(M, '尸潮来了'))
+end
+
+CASES['有人倒地时导演不再加码'] = function()
+    local M, State = raid({ assets = 'bound', players = 2 })
+    local Flow = require('configs.survival_flow').director
+    M.advance(Flow.grace_sec + 5)
+    assert(State.director_phase == 'build', State.director_phase)
+    clear_zombies(State)
+    local p, q = State.players[1], State.players[2]
+    p.hero:set_hp(p.hero:get_attr('最大生命') * 0.3)
+    q.armor = nil
+    local _, biter = dummy(M, State, 'walker', 0, 0)
+    biter:damage({ target = q.hero, damage = 500, type = '物理' })
+    assert(q.downed)
+    M.advance(1.1)
+    assert(State.director_phase == 'relax', '压力爆表还在施压：' .. State.director_phase)
 end
 
 CASES['城市敏感度逐图加重'] = function()
@@ -980,22 +1209,22 @@ CASES['无尽模式波次与补给'] = function()
 end
 
 CASES['大厅等待、组队门槛和改图重新准备'] = function()
-    local M = Mock.install({players = 2})
+    local M = Mock.install({players = 2, dynamic_ui = true})
     require('scripts.main')
     local State = require('scripts.core.state')
     M.start()
     M.advance(90)
-    assert(not State.started and M.ui_visible['1:deadzone_lobby'])
+    assert(not State.started and lobby(1).view.cover.visible)
     local p, q = State.players[1], State.players[2]
     p.profile.map_extracts['1'] = 2
     q.profile.map_extracts['1'] = 1
     M.chat('-map 2')
     assert(State.current_map_id == 1)
-    M.click_ui('deadzone_lobby.page_deploy.btn_map_2', 1)
+    press(1, 'map_2')
     assert(State.current_map_id == 1)
     q.profile.map_extracts['1'] = 2
     M.chat('-ready', 2)
-    M.click_ui('deadzone_lobby.page_deploy.btn_map_2', 1)
+    press(1, 'map_2')
     assert(State.current_map_id == 2 and not State.lobby_ready[2])
     M.chat('-ready', 1)
     M.chat('-mode blitz')
@@ -1034,8 +1263,9 @@ end
 CASES['模板复用预放英雄且不重复创建'] = function()
     local M = Mock.install({players=1})
     local ids = require('configs.resolved_ids')
-    local u = M.create_unit(M.players[1],ids.units.survivor_hero,M.point(0,0),0)
+    local u = M.create_unit(M.players[1],77,M.point(0,0),0)
     ids.camp_hero_id=u.id
+    ids.units.survivor_hero=u.key
     require('scripts.main')
     M.start()
     assert(require('scripts.core.state').players[1].hero==u)
@@ -1062,17 +1292,17 @@ CASES['动态大厅进入战斗、显示个人结算并返回营地'] = function
     for _,w in ipairs(M.widgets) do
         if w.image then images[w.image]=true end
     end
+    press(1, 'tab_chars')
+    for _,w in ipairs(M.widgets) do
+        if w.image then images[w.image]=true end
+    end
     for name,id in pairs(art) do assert(images[id], '缺少大厅贴图 ' .. name) end
-    find('角色背包').parent.click()
-    assert(find('阵地工兵').parent.click)
-    find('官方商城').parent.click()
-    find('工事快装弹箱').parent.click()
-    assert(find('工事快装弹箱   /').parent.visible)
-    assert(find('暂未上架').parent.enabled == false)
-    find('出征选图').parent.click()
     assert(find('准备出发').color == '14212B')
     assert(find('滨海都会').swallow == false)
     assert(find('图1 撤离 0/2').parent.click)
+    press(1, 'tab_mall')
+    assert(find('暂未上架').parent.enabled == false)
+    press(1, 'tab_deploy')
     local ready = find('准备出发').parent
     assert(ready.kind == '按钮')
     for _, node in ipairs(M.widgets) do
@@ -1090,17 +1320,17 @@ CASES['动态大厅进入战斗、显示个人结算并返回营地'] = function
     ready.click()
     assert(S.started)
     M.advance(2)
-    find('生命 ')
-    find('M 路线')
+    local hud = require('scripts.ui.raid_ui').view(1)
+    assert(hud.hp_text.node.text:find('/') and hud.goal.node.text:find('撤离点') and hud.mag.node.text ~= '')
     local p = S.players[1]
     p.extracted = true
     require('scripts.meta.archive_system').settle_player(p,true,1)
     require('scripts.core.squad_rescue').check_match_end()
-    assert(find('撤离成功').parent.visible)
+    assert(hud.box.visible and hud.title.node.text == '撤离成功')
     find('档案已写入')
     M.advance(6)
     assert(not M.finished and not M.restarted)
-    find('返回营地').parent.click()
+    hud.nodes.back.click()
     M.advance(1)
     assert(M.restarted)
 end
@@ -1190,34 +1420,244 @@ CASES['旧存档升级'] = function()
     local State = require('scripts.core.state')
     M.start()
     local profile = State.players[1].profile
-    assert(profile.version == 5 and profile.cash >= 777 and #profile.stash_items == 1, '升级丢了进度 ' .. profile.version .. ' ' .. profile.cash .. ' ' .. #profile.stash_items)
+    assert(profile.version == 6 and profile.cash >= 777 and #profile.stash_items == 1, '升级丢了进度 ' .. profile.version .. ' ' .. profile.cash .. ' ' .. #profile.stash_items)
     assert(profile.first_clears['1'] and not profile.first_clears['2'], '首通记录折算错误')
+    assert(profile.counters.kills == 100 and profile.counters.extracts == 5 and profile.owned_backpacks.canvas_sling, '旧战绩没有折算进成就')
 end
 
 CASES['大厅UI准备发车与整备期权限'] = function()
     math.randomseed(1)
-    local M = Mock.install({ players = 2 })
+    local M = Mock.install({ players = 2, dynamic_ui = true })
     require('scripts.main')
     local State = require('scripts.core.state')
     M.start()
     local p1, p2 = State.players[1], State.players[2]
-    assert(M.ui_visible['1:deadzone_lobby'] == true, '开局未显示大厅界面')
+    assert(lobby(1).view.cover.visible and lobby(2).view.cover.visible, '开局未显示大厅界面')
 
     p1.profile.cash = 10000
-    M.click_ui('deadzone_lobby.page_talents.btn_talent_vitality', 1)
+    press(1, 'tab_talents')
+    press(1, 'cell_1')
+    assert(p1.profile.talents.vitality == 0, '点格子只能查看，不能花钱')
+    press(1, 'act_1')
     assert(p1.profile.talents.vitality == 1, '点击天赋按钮未升级')
 
-    M.click_ui('deadzone_lobby.btn_ready', 1)
+    press(1, 'ready')
     assert(not State.started, '单人准备不应直接发车')
-    M.click_ui('deadzone_lobby.btn_ready', 2)
+    press(2, 'ready')
     assert(State.started, '全员准备后未立即发车')
-    assert(M.ui_visible['1:deadzone_lobby'] == false, '发车后未隐藏大厅界面')
+    assert(lobby(1).view.cover.visible == false, '发车后未隐藏大厅界面')
 
     local cash_before = p1.profile.cash
     M.chat('-talent vitality', 1)
     M.chat('-buy_bag assault_pack', 1)
     M.chat('-unlock_gun m4a1', 1)
     assert(p1.profile.cash == cash_before and p1.profile.talents.vitality == 1, '局内不应允许调用整备期养成指令')
+end
+
+local function click_through(cash)
+    local M, _, p = camp()
+    local pages = require('scripts.ui.camp_pages')
+    p.profile.cash, p.profile.map_exp = cash, cash > 0 and 9000 or 0
+    p.profile.map_extracts['1'], p.profile.map_extracts['2'] = cash > 0 and 4 or 0, cash > 0 and 4 or 0
+    for i = 1, 30 do
+        p.profile.stash_items[i] = { kind = i % 3 == 0 and 'fort' or 'weapon', id = i % 3 == 0 and 'claymore' or 'akm', value = 1000 }
+    end
+    for _, tab in ipairs({ 'chars', 'talents', 'stash', 'base', 'shop', 'tasks', 'mall' }) do
+        press(1, 'tab_' .. tab)
+        for g in ipairs(pages[tab].groups) do
+            press(1, 'group_' .. g)
+            local before = p.profile.cash
+            for _ = 1, 3 do
+                for c = 1, 12 do press(1, 'cell_' .. c) end
+                press(1, 'next')
+            end
+            assert(p.profile.cash == before, tab .. ' 点格子花了钱')
+            press(1, 'prev')
+            -- 再把每个格子的主按钮点两下（大额操作要确认），存档不能变成负数
+            for c = 1, 12 do
+                press(1, 'cell_' .. c)
+                press(1, 'act_1')
+                press(1, 'act_1')
+                assert(p.profile.cash >= 0 and #p.bag <= p.bag_limit, tab .. ' 把资金或背包点坏了')
+            end
+        end
+        for t = 1, 3 do press(1, 'tool_' .. t) end
+    end
+    for _, w in ipairs(M.widgets) do
+        assert(not (w.text and w.text:find('nil', 1, true)), '界面出现 nil：' .. tostring(w.text))
+    end
+end
+
+CASES['营地各页逐格点一遍：穷号不报错、点格子不花钱'] = function() click_through(0) end
+CASES['营地各页逐格点一遍：富号不报错、点格子不花钱'] = function() click_through(900000) end
+
+CASES['大额花费和出售贵重物品要点两次，过期作废'] = function()
+    local M, _, p = camp()
+    p.profile.cash = 50000
+    press(1, 'tab_chars')
+    press(1, 'group_3')
+    press(1, 'cell_3')
+    press(1, 'act_1')
+    assert(p.profile.cash == 50000 and lobby(1).view.acts[1].label.node.text == '再点一次确认', '一次就花了大钱')
+    M.advance(5)
+    assert(lobby(1).view.acts[1].label.node.text ~= '再点一次确认', '确认没有过期')
+    press(1, 'act_1')
+    press(1, 'cell_3')
+    press(1, 'act_1')
+    assert(p.profile.cash == 50000, '换格子后旧的确认还有效')
+    press(1, 'act_1')
+    assert(p.profile.cash < 50000 and p.profile.unlocked_guns.hk416, '确认后没有解锁')
+end
+
+CASES['基地三级设施、配方门槛和出发补给'] = function()
+    local M, State, p = camp()
+    local Base = require('scripts.meta.base')
+    p.profile.cash, p.profile.materials = 500000, { 60, 60, 60 }
+    assert(not Base.craft(p, 'wall'), '没有车间也能造')
+    assert(Base.build(p, 'workshop') and Base.craft(p, 'wall') and not Base.craft(p, 'shotgun'), '一级车间配方不对')
+    assert(Base.build(p, 'workshop') and Base.build(p, 'workshop') and not Base.build(p, 'workshop'), '车间应该正好三级')
+    assert(Base.craft(p, 'shotgun') and p.bag[#p.bag].id == 'turret_shotgun' and p.bag[#p.bag].from_stash)
+    local limit = require('scripts.meta.platform_store').get_stash_limit(p)
+    assert(Base.build(p, 'storage') and require('scripts.meta.platform_store').get_stash_limit(p) > limit, '仓储中心没有扩容')
+    for _ = 1, 3 do Base.build(p, 'intel') Base.build(p, 'clinic') Base.build(p, 'armory') end
+    p.profile.materials = { 0, 0, 0 }
+    assert(not Base.build(p, 'lab') and not Base.craft(p, 'wire'), '没有材料也能造')
+    local frags = p.throwables.frag_grenade or 0
+    M.chat('-ready')
+    assert(State.started and (p.throwables.frag_grenade or 0) > frags, '武器库没有发手雷')
+    local at = require('scripts.core.expedition').known_sites(p)
+    local first = require('configs.expedition').open_times.standard[1]
+    assert(#at > 0 and at[1].at < first, '三级情报中心没有让事件提前')
+end
+
+CASES['每日任务按天换新、成就逐档领取'] = function()
+    local M, State, p = camp({ players = 2 })
+    local Missions = require('scripts.meta.missions')
+    local prof = p.profile
+    local mine, theirs = Missions.daily(prof), Missions.daily(State.players[2].profile)
+    for i, m in ipairs(mine) do
+        assert(m.cfg.id == theirs[i].cfg.id and not m.done, '同一天的任务应当相同且从零开始')
+    end
+    assert(Missions.claimable(prof) == 0 and not Missions.claim(prof, mine[1].cfg.id), '没完成也能领')
+    prof.counters[mine[1].cfg.counter] = (prof.counters[mine[1].cfg.counter] or 0) + mine[1].cfg.need
+    local cash = prof.cash
+    M.chat('-claim ' .. mine[1].cfg.id)
+    assert(prof.cash >= cash + mine[1].cfg.cash, '日常奖励没有发')
+    cash = prof.cash
+    M.chat('-claim ' .. mine[1].cfg.id)
+    assert(not Missions.claim(prof, mine[1].cfg.id) or prof.cash == cash, '重复领取')
+    prof.counters.kills = 1600
+    assert(Missions.claim(prof, 'a_kills') and Missions.claim(prof, 'a_kills') and not Missions.claim(prof, 'a_kills'), '成就应当能领两档')
+    Missions.roll_day(prof, prof.daily.day + 1)
+    for _, m in ipairs(Missions.daily(prof)) do
+        assert(m.have == 0 and not m.claimed, '换日后进度没有清零')
+    end
+    -- 局内记账与结算
+    M.chat('-ready', 1)
+    M.chat('-ready', 2)
+    assert(State.started)
+    local crates = prof.counters.crates or 0
+    Missions.add(p, 'crates', 3)
+    p.kills = 12
+    require('scripts.meta.archive_system').settle_player(p, false, 1)
+    assert(prof.counters.crates == crates + 3 and prof.counters.kills == 1612 and p.result.tally, '没撤出来的战绩也要入账')
+end
+
+CASES['仓库取放、整理与背包自由切换'] = function()
+    local M, _, p = camp()
+    local Stash, Meta = require('scripts.meta.stash_and_loadout'), require('scripts.meta.lobby_meta')
+    local prof = p.profile
+    prof.cash = 100000
+    prof.stash_items = { { kind = 'fort', id = 'claymore', value = 1100 }, { kind = 'weapon', id = 'akm', value = 2600 }, { kind = 'fort', id = 'claymore', value = 1100 } }
+    local before = #p.bag
+    Stash.bring_item(p, 1)
+    assert(#p.bag == before + 1 and #prof.stash_items == 2)
+    for i = #p.bag, 1, -1 do Stash.store_item(p, i) end
+    assert(#p.bag == before and #prof.stash_items == 3, '只有仓库来的东西能放回去')
+    Stash.sort_stash(p)
+    assert(prof.stash_items[1].kind == 'weapon' and prof.stash_items[2].id == prof.stash_items[3].id, '整理后同类没有挨在一起')
+    local start = prof.equipped_backpack
+    Meta.buy_backpack(p, 'assault_pack')
+    local cash, big = prof.cash, p.bag_limit
+    assert(prof.equipped_backpack == 'assault_pack' and cash < 100000)
+    Meta.buy_backpack(p, start)
+    assert(prof.equipped_backpack == start and prof.cash == cash and p.bag_limit < big, '换回旧包不该花钱')
+    Meta.buy_backpack(p, 'assault_pack')
+    while #p.bag < p.bag_limit do p.bag[#p.bag + 1] = { kind = 'fort', id = 'wall_riot', value = 900 } end
+    Meta.buy_backpack(p, start)
+    assert(prof.equipped_backpack == 'assault_pack' and prof.cash == cash, '装不下还能换小包')
+    M.advance(1)
+end
+
+CASES['局内背包面板：换枪、放安全箱、转交、丢弃'] = function()
+    local M, State = raid({ players = 2, dynamic_ui = true })
+    local p, q = State.players[1], State.players[2]
+    clear_zombies(State)
+    q.hero:set_point(p.hero:get_point())
+    p.bag = {}
+    local Bag = require('scripts.ui.raid_bag')
+    local add = require('scripts.core.inventory_system').add_item
+    add(p, { kind = 'weapon', id = 'hk416', value = 9800 })
+    add(p, { kind = 'valuable', id = 'cipher_drive', value = 48000 })
+    add(p, { kind = 'fort', id = 'claymore', value = 1100 })
+    M.key('TAB', 1)
+    local view = Bag.view(1)
+    assert(view.open and view.box.visible and not Bag.view(2), '按 Tab 没有打开自己的背包')
+    view.nodes.cell_1.click()
+    view.nodes.act_1.click()
+    assert(p.weapons[p.active_slot].weapon_id == 'hk416', '没有换到手上')
+    -- 换下来的枪和其余东西都还在包里
+    local before = #q.bag
+    for i, item in ipairs(p.bag) do
+        if item.id == 'claymore' then view.nodes['cell_' .. i].click() end
+    end
+    view.nodes.act_2.click()
+    assert(#q.bag == before + 1 and q.bag[#q.bag].owner_pid == 2, '没有递给队友')
+    add(p, { kind = 'weapon', id = 'awm', value = 12000 })
+    view.nodes['cell_' .. #p.bag].click()
+    local count = #p.bag
+    view.nodes.act_3.click()
+    assert(#p.bag == count, '贵重物品一次就丢了')
+    view.nodes.act_3.click()
+    assert(#p.bag == count - 1, '确认后没有丢弃')
+    M.key('M', 1)
+    assert(not view.open and require('scripts.ui.tac_map').view(1).open, '地图和背包应当只开一个')
+    M.key('M', 1)
+    p.hero:damage({ target = p.hero, damage = 1 })
+    M.key('TAB', 1)
+    p.extracted = true
+    Bag.refresh(p)
+    assert(not view.open, '撤离后背包没有关闭')
+end
+
+CASES['战术地图不提前泄露安全屋，走近或有情报才标出'] = function()
+    local M, State = raid({ dynamic_ui = true })
+    local p = State.players[1]
+    clear_zombies(State)
+    local Map, City = require('scripts.ui.tac_map'), require('scripts.core.city')
+    local covered = 0
+    for _, r in ipairs(Map.rects(function(i) return City.layout.surface[i] > 0 and 1 or nil end)) do covered = covered + r.w * r.h end
+    local open = 0
+    for _, s in ipairs(City.layout.surface) do open = open + (s > 0 and 1 or 0) end
+    assert(covered == open, '矩形合并漏画或重复')
+    local house
+    for _, h in ipairs(require('scripts.core.safehouse').list()) do
+        if h.transit then house = h end
+    end
+    local function listed()
+        for _, row in ipairs(Map.view(1).rows) do
+            if row.name.node.text == house.name then return true end
+        end
+        return false
+    end
+    M.key('M', 1)
+    M.advance(1)
+    local view = Map.view(1)
+    assert(view.open and view.ready and not listed(), '没走近就标出了安全屋')
+    p.hero:set_point(house.point)
+    clear_zombies(State)
+    M.advance(2.1)
+    assert(listed(), '走近后没有标出安全屋')
 end
 
 CASES['魔兽式操作移动停火与A地板遇敌停步射击'] = function()
@@ -1255,10 +1695,111 @@ CASES['魔兽式操作移动停火与A地板遇敌停步射击'] = function()
 end
 
 -- ============================================================================
+-- 素材来源切换、灯光、换装
+-- ============================================================================
+
+CASES['素材可以整类换、单键换、关掉，换完立刻生效'] = function()
+    require('configs.game_balance').debug_commands = true
+    local M, State = raid({ assets = 'bound', players = 2 })
+    local Assets = require('scripts.core.assets')
+    local packs = M.packs
+    local hero = State.players[1].hero
+    local class = 'char_' .. State.players[1].class_id
+    clear_zombies(State)
+    local z = require('scripts.core.zombie_ai').spawn_one('walker', M.point(hero.pt.x + 900, hero.pt.y))
+    assert(hero.model == packs.models.tactical[class] and z.model == packs.models.tactical.zombie_walker, '默认没有穿官方写实模型')
+
+    M.chat('-assets models=cyber')
+    assert(hero.model == packs.models.cyber[class] and z.model == packs.models.cyber.zombie_walker, '整类换模型没有立刻生效')
+    M.chat('-assets models=off')
+    assert(not rawget(hero, 'model') and not rawget(z, 'model'), '关掉后没有恢复物编原样')
+    M.chat('-assets models=default')
+    assert(hero.model == packs.models.tactical[class], '没有回到默认')
+
+    assert(Assets.id('sfx', 'fire_akm') == packs.sfx.official.fire_akm)
+    M.chat('-assets sfx.fire_akm=generated')
+    assert(Assets.id('sfx', 'fire_akm') == packs.sfx.generated.fire_akm and Assets.id('sfx', 'fire_awm') == packs.sfx.official.fire_awm)
+    M.chat('-assets sfx.fire_akm=140196')
+    assert(Assets.id('sfx', 'fire_akm') == 140196)
+    M.chat('-assets sfx=off')
+    assert(Assets.id('sfx', 'fire_akm') == 140196 and Assets.id('sfx', 'fire_awm') == nil, '单键指定应当优先于整类')
+
+    M.chat('-assets sfx.no_such_key=off')
+    assert(said(M, '没有 no_such_key', 1))
+    M.chat('-assets models=nope')
+    assert(said(M, '可选', 1))
+    M.chat('-assets')
+    assert(said(M, '单位物编', 1) and not said(M, '单位物编', 2), '状态只该发给输入指令的人')
+end
+
+CASES['选中的一套缺某个键时借用默认顺序，自己填的编号优先'] = function()
+    local M, State = raid({ assets = 'bound', bind = function(packs)
+        packs.models.cyber.zombie_walker = nil
+        package.preload['configs.asset_choice'] = function() return { models = 'cyber', ['vfx.explosion_frag'] = 104627 } end
+        require('configs.editor_ids').sfx.fire_awm = 4242
+    end })
+    local Assets, packs = require('scripts.core.assets'), M.packs
+    assert(State.players[1].hero.model == packs.models.cyber['char_' .. State.players[1].class_id], '没有读取工程里的选择')
+    assert(Assets.id('models', 'zombie_walker') == packs.models.tactical.zombie_walker)
+    assert(Assets.id('vfx', 'explosion_frag') == 104627 and Assets.id('sfx', 'fire_awm') == 4242)
+end
+
+CASES['爆炸和枪口会打出灯光，到点熄灭，数量有上限'] = function()
+    for _, units in ipairs({ 'm', 'cm' }) do
+        local M
+        for name in next, package.loaded do
+            if name:match('^scripts%.') or name:match('^configs%.') then
+                package.loaded[name] = nil
+            end
+        end
+        M = Mock.install({ players = 1, light_units = units })
+        require('scripts.main')
+        M.start()
+        local FxLights, Config = require('scripts.core.fx_lights'), require('configs.vfx_lights')
+        local cfg = Config.LIST.explosion_frag
+        local handle = FxLights.spawn('explosion_frag', M.point(0, 0), {})
+        local light = next(M.lights)
+        assert(near(light.attrs.light_range, cfg.range * (units == 'm' and 0.01 or 1), 1e-6), '光源范围换算错了')
+        assert(near(light.attrs.light_color_r, cfg.color[1] * (units == 'm' and 255 or 1), 1e-6), '颜色换算错了')
+        local bright = light.attrs.light_intensity
+        M.advance(cfg.time / 2)
+        assert(light.attrs.light_intensity < bright, '爆闪没有衰减')
+        M.advance(cfg.time)
+        assert(next(M.lights) == nil, '灯没有熄灭')
+        handle:remove()
+
+        for i = 1, Config.budget * 2 do
+            FxLights.spawn('explosion_frag', M.point(i, 0), { minor = i % 2 == 0 })
+        end
+        local lit = 0
+        for _ in next, M.lights do lit = lit + 1 end
+        assert(lit > Config.budget - Config.minor_room and lit <= Config.budget, '同屏灯光数量不对：' .. lit)
+        FxLights.clear()
+        assert(next(M.lights) == nil)
+        require('scripts.core.assets').use('lights', 'off')
+        assert(not FxLights.spawn('explosion_frag', M.point(0, 0), {}) and next(M.lights) == nil, '关掉后仍然点灯')
+    end
+end
+
+CASES['物资箱和信标不会被攻击或引走感染者，工事照常挨打'] = function()
+    local M, State = raid({ map = 1 })
+    local found
+    for _, u in Mock.sorted(M.units) do
+        if u.key == M.packs.units.generated.loot_crate then
+            found = u
+            assert(u:has_state('无敌') and u:has_state('无法被攻击') and u:has_state('AI无视'))
+        end
+    end
+    assert(found, '场上没有物资箱')
+    assert(not State.players[1].hero:has_state('无敌'))
+end
+
+-- ============================================================================
 
 local name = ...
 if not name then
     return table.concat(NAMES, '\n')
 end
+Mock.bind_assets() -- 默认是跑过 objects 的工程，raid() 会按用例要求重新绑定
 CASES[name]()
 return 'ok'

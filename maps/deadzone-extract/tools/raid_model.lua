@@ -24,6 +24,7 @@ local Meta       = require('configs.meta_unlocks')
 local Modes      = require('configs.modes_and_perks')
 local Modules    = require('configs.comfort_modules')
 local Depth      = require('configs.tactical_depth')
+local Flow       = require('configs.survival_flow')
 local Prng       = require('shared.scripts.world.prng')
 local State      = require('scripts.core.state')
 local City       = require('scripts.core.city')
@@ -33,6 +34,7 @@ local ZombieAI   = require('scripts.core.zombie_ai')
 local Extraction = require('scripts.core.extraction_system')
 local Crates     = require('scripts.core.airdrop_and_crates')
 local Defense    = require('scripts.core.defense')
+local Director   = require('scripts.core.horde_director')
 
 -- ============================================================================
 -- 玩家水平假设（三档画像共用，只随每局状态浮动）
@@ -609,6 +611,45 @@ local function ambient_pack(count, zone)
     return queue
 end
 
+---这段路上导演派来的小股和尸潮，节奏与 horde_director 相同，按时间摊开到达
+---@return table[] waves, number next_rush, integer rushes
+local function directed(squad, from, to, next_rush, night)
+    local d, waves = Flow.director, {}
+    local function add(counts, at)
+        for _, a in ipairs(arrivals_of(squad, ZombieAI.expand_counts(Director.scaled(counts, State.human_count)), at, 1500, night)) do
+            waves[#waves + 1] = a
+        end
+    end
+    local quiet = d.rush_sec + d.relax_sec
+    local cycle = (d.build_min + d.build_max) / 2 + quiet
+    local span = math.max(0, to - math.max(from, d.grace_sec))
+    for _ = 1, math.floor(span * (1 - quiet / cycle) / d.group_every + roll()) do
+        add(d.group, between(0, span))
+    end
+    local rushes = 0
+    while next_rush <= to do
+        rushes = rushes + 1
+        add(night and d.rush_night or d.rush, math.max(0, next_rush - from))
+        next_rush = next_rush + quiet + between(d.build_min, d.build_max)
+    end
+    return waves, next_rush, rushes
+end
+
+---撤进安全屋：领补给、关门回血
+local function rest(squad)
+    local cfg = Flow.safehouse
+    for _, p in ipairs(squad) do
+        if p.alive and p.bleed <= 0 then
+            local id = p.gun.ammo_type
+            local cap = Loot.AMMO[id].max_carry * Tuning.final(p, 'ammo_cap')
+            p.ammo[id] = math.min(cap, (p.ammo[id] or 0) + cap * cfg.ammo_ratio)
+            p.meds[#p.meds + 1] = Loot.CONSUMABLES[cfg.medical].heal
+            p.durability = math.max(p.durability, p.armor.max_durability * cfg.armor_ratio)
+            p.hp = math.max(p.hp, Balance.PLAYER.base_max_hp * cfg.heal_cap)
+        end
+    end
+end
+
 -- ============================================================================
 -- 整局
 -- ============================================================================
@@ -698,6 +739,8 @@ local function simulate(spec)
     end)
     local want = math.min(#boxes, PLAYSTYLE.crates_each * spec.players)
     local clock, reds, fog_time = 60, 0, 0
+    local met, rests = clock, #City.layout.safehouses - 1
+    local next_rush = Flow.director.grace_sec + between(Flow.director.build_min, Flow.director.build_max)
     for n = 1, want do
         local box = boxes[math.ceil(n * #boxes / want)]
         local up = alive_players(squad)
@@ -728,13 +771,30 @@ local function simulate(spec)
         if n % spec.players == 0 then
             local night = clock >= cfg.rules.night_start_sec
             local queue = ambient_pack(lured(squad, night) * between(PLAYSTYLE.provoke[1], PLAYSTYLE.provoke[2]), box.zone)
-            local ok = fight(squad, arrivals_of(squad, queue, 0, 900, night), { walls = {}, turrets = {}, reactions = {}, night = night, form = form })
+            local sent, rushes
+            sent, next_rush, rushes = directed(squad, met, clock, next_rush, night)
+            met = clock
+            for _, a in ipairs(arrivals_of(squad, queue, 0, 900, night)) do
+                sent[#sent + 1] = a
+            end
+            local ok = fight(squad, sent, { walls = {}, turrets = {}, reactions = {}, night = night, form = form })
             if not ok then
                 say('搜刮途中全灭')
                 return false, 0, reds, 0
             end
             for _, a in ipairs(squad) do
                 a.hp = a.alive and a.bleed <= 0 and math.max(a.hp, Balance.PLAYER.base_max_hp * 0.6) or a.hp
+            end
+            if rushes > 0 then
+                for _, a in ipairs(squad) do
+                    local id = a.gun.ammo_type
+                    local cap = Loot.AMMO[id].max_carry * Tuning.final(a, 'ammo_cap')
+                    a.ammo[id] = math.min(cap, (a.ammo[id] or 0) + cap * Flow.director.spoils.ammo * rushes)
+                end
+            end
+            if rests > 0 and n >= spec.players * 2 then
+                rests = rests - 1
+                rest(squad)
             end
         end
     end

@@ -1,13 +1,12 @@
 --[[
-    Y3 编辑器资源与场景 ID 唯一映射表
+    自己填的编号与编辑器约定
     ================================================================
-    说明：
-    1. 所有业务脚本严禁硬编码编辑器 ID，统一从本表读取。
-    2. 在 Windows 上打开 Y3 编辑器搭好物编、音效、特效和地形点位后，
-       只需把真实数字 ID 和坐标填入本表，整套 Lua 代码即可直接运行。
-    3. 数值为 0 表示“暂未绑定编辑器资源”，脚本会自动安全跳过特效/音效
-       或使用占位兜底，不会引起报错崩溃。
-    4. 业务脚本一律经 scripts/core/assets.lua 取用，不直接读本表的资源字段。
+    单位、弹道、模型、特效、音效的编号都不用手填：
+      python tools/y3_import.py all <Y3工程>    生成物编、下载官方素材、写好编号
+      python tools/y3_import.py use <Y3工程>    看现在用的是哪一套，或者换一套
+    想用自己做的某个素材，把它的编号填在下面同名的键上，会优先于自动绑定的那份。
+    0 表示这里没有指定。所有来源都没有时，脚本安静跳过，逻辑照常。
+    业务脚本一律经 scripts/core/assets.lua 取用，不直接读本表的资源字段。
 ]]
 
 ---@class EditorIDs
@@ -16,50 +15,50 @@ local EditorIDs = {}
 -- 1. 单位物编 ID（编辑器 -> 物编 -> 单位）
 EditorIDs.units = {
     -- 幸存者英雄（玩家主控单位）
-    survivor_hero      = 134217857,
+    survivor_hero      = 0,
 
     -- 丧尸与特感
-    zombie_walker      = 134218001, -- 普通行尸
-    zombie_runner      = 134218002, -- 疾跑丧尸
-    zombie_riot        = 134218003, -- 防爆警尸
-    zombie_boomer      = 134218004, -- 自爆胖子
-    zombie_hunter      = 134218005, -- 扑杀猎手
-    zombie_screamer    = 134218006, -- 尖叫者
-    zombie_tyrant      = 134218007, -- 暴君 Boss
-    zombie_loot_carrier= 134218008, -- 武装补给丧尸（背大包高速逃窜，打死爆紫/金装与配件）
+    zombie_walker      = 0, -- 普通行尸
+    zombie_runner      = 0, -- 疾跑丧尸
+    zombie_riot        = 0, -- 防爆警尸
+    zombie_boomer      = 0, -- 自爆胖子
+    zombie_hunter      = 0, -- 扑杀猎手
+    zombie_screamer    = 0, -- 尖叫者
+    zombie_tyrant      = 0, -- 暴君 Boss
+    zombie_loot_carrier= 0, -- 武装补给丧尸（背大包高速逃窜，打死爆紫/金装与配件）
     zombie_tanker      = 0,         -- 背罐工程尸（未绑定时借用自爆胖子）
     zombie_spitter     = 0,         -- 防化酸液尸（未绑定时借用尖叫者）
 
     -- 可部署工事（单位/建筑型）
-    fort_wire          = 134219001, -- 铁丝网路障
-    fort_wall_riot     = 134219002, -- 防爆防护墙
-    fort_claymore      = 134219003, -- 阔剑定向地雷
-    fort_ammo_box      = 134219004, -- 战术补给弹药箱
-    fort_floodlight    = 134219005, -- 军用探照灯
-    fort_turret_mg     = 134219006, -- 轻型机枪炮台
-    fort_turret_sg     = 134219007, -- 自动霰弹炮台
+    fort_wire          = 0, -- 铁丝网路障
+    fort_wall_riot     = 0, -- 防爆防护墙
+    fort_claymore      = 0, -- 阔剑定向地雷
+    fort_ammo_box      = 0, -- 战术补给弹药箱
+    fort_floodlight    = 0, -- 军用探照灯
+    fort_turret_mg     = 0, -- 轻型机枪炮台
+    fort_turret_sg     = 0, -- 自动霰弹炮台
     -- 单位物编：新增地图专属工事与装甲列车
-    fort_turret_gatling= 134219008, -- 重型加特林炮台
-    fort_fuel_barrel   = 134219009, -- 【图2专属】便携高爆汽油桶陷阱
-    fort_generator     = 134219010, -- 【图2专属】便携蓄电池发电机（给炮台超频+照明）
-    fort_turret_flamer = 134219011, -- 【图3专属】自动火焰喷射炮台
-    fort_turret_emp    = 134219012, -- EMP 震荡干扰塔（减速 + 打断特感技能）
+    fort_turret_gatling= 0, -- 重型加特林炮台
+    fort_fuel_barrel   = 0, -- 【图2专属】便携高爆汽油桶陷阱
+    fort_generator     = 0, -- 【图2专属】便携蓄电池发电机（给炮台超频+照明）
+    fort_turret_flamer = 0, -- 【图3专属】自动火焰喷射炮台
+    fort_turret_emp    = 0, -- EMP 震荡干扰塔（减速 + 打断特感技能）
 
     -- 场景交互物
-    loot_crate         = 134219101, -- 搜索物资箱/保险箱
-    extract_beacon     = 134219102, -- 撤离信号信标
-    rescue_heli        = 134219103, -- 救援武装直升机
-    airdrop_crate      = 134219104, -- 军用空投补给箱
-    ally_relic_bag     = 134219105, -- 阵亡队友遗物装备包
-    power_switch       = 134219106, -- 【图2专属】地铁区段配电箱
-    armored_train      = 134219107, -- 【图2专属】重装甲撤离列车
-    vault_door         = 134219108, -- 隐藏上锁密室门（需对应地图门禁钥匙卡刷卡开启）
-    sos_radio          = 134219109, -- 突发无线电求救终端
+    loot_crate         = 0, -- 搜索物资箱/保险箱
+    extract_beacon     = 0, -- 撤离信号信标
+    rescue_heli        = 0, -- 救援武装直升机
+    airdrop_crate      = 0, -- 军用空投补给箱
+    ally_relic_bag     = 0, -- 阵亡队友遗物装备包
+    power_switch       = 0, -- 【图2专属】地铁区段配电箱
+    armored_train      = 0, -- 【图2专属】重装甲撤离列车
+    vault_door         = 0, -- 隐藏上锁密室门（需对应地图门禁钥匙卡刷卡开启）
+    sos_radio          = 0, -- 突发无线电求救终端
     comms_hub          = 0,         -- 通讯支点终端（呼叫空袭）
 }
 
 -- 1.1 单位降级链：某个单位没绑定时依次借用，最后落到 default。
---     default 必须真实存在，否则刷不出单位。
+--     跑过 y3_import.py objects 后全部单位都有自己的物编，这条链只在缺物编时起作用。
 EditorIDs.unit_fallbacks = {
     default             = 'survivor_hero',
     zombie_tanker       = 'zombie_boomer',
@@ -101,11 +100,15 @@ EditorIDs.models = {
     zombie_screamer = 0, zombie_tyrant = 0, zombie_loot_carrier = 0, zombie_tanker = 0, zombie_spitter = 0,
 }
 
--- 1.3 场景物件（可破坏物物编）：城市墙体与街边物件
+-- 1.3 场景物件（可破坏物物编）：城市墙体与街边物件。
+--     0 时改用 configs/scene_models.lua 里的官方模型，不需要建物编
 EditorIDs.props = {
     wall_solid       = 0, -- 承重墙（单格宽 140，长墙按 X 轴缩放）
     wall_weak        = 0, -- 脆弱墙，C4 可炸开
     door_sealed      = 0, -- 封堵门，C4 可炸开
+    barricade        = 0, -- 堵死街口的路障，占 1 格
+    car              = 0, -- 横在街上的废车，占 2 格
+    gate             = 0, -- 警报捷径的闸门，按 F 可撬开，C4 可炸开
     prop_hydrant     = 0,
     prop_fuel_drum   = 0,
     prop_car         = 0,
@@ -333,7 +336,6 @@ EditorIDs.sfx = {
 
 -- 6. UI 控件路径映射（在 Y3 UI 编辑器里拼好界面后填写，未绑定时自动走文本提示）
 EditorIDs.ui = {
-    lobby_root         = 'deadzone_lobby',
     root_hud           = 'deadzone_hud',
     txt_time_phase     = 'deadzone_hud.top_bar.txt_time',
     txt_extract_info   = 'deadzone_hud.top_bar.txt_extract',

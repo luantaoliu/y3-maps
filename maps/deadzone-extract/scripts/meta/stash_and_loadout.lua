@@ -79,7 +79,7 @@ function StashAndLoadout.bring_item(pdata, stash_idx)
         table.remove(prof.stash_items, stash_idx)
     else
         local ok = InventorySystem.add_item(pdata, {
-            kind = item.kind, id = item.id, value = item.value, owner_pid = pdata.player_id,
+            kind = item.kind, id = item.id, value = item.value, owner_pid = pdata.player_id, from_stash = true,
         })
         if not ok then
             return false
@@ -108,7 +108,7 @@ function StashAndLoadout.bring_all_forts(pdata)
                 break
             end
             local ok = InventorySystem.add_item(pdata, {
-                kind = 'fort', id = item.id, value = item.value, owner_pid = pdata.player_id,
+                kind = 'fort', id = item.id, value = item.value, owner_pid = pdata.player_id, from_stash = true,
             })
             if ok then
                 table.remove(prof.stash_items, i)
@@ -126,6 +126,45 @@ function StashAndLoadout.bring_all_forts(pdata)
         HudBridge.notify(pdata.player, '仓库里暂无囤积的工事，或当前背包已满（建议在首页升级更大背包！）。')
     end
     return loaded
+end
+
+---把刚从仓库取出、买来或造出来的东西放回仓库（指令 -store <背包格>）
+---每局白送的起装不能入库，否则反复开局就能刷
+---@param pdata table
+---@param bag_idx integer
+---@return boolean
+function StashAndLoadout.store_item(pdata, bag_idx)
+    local prof, item = pdata.profile, pdata.bag[bag_idx]
+    if not item or not item.from_stash then
+        HudBridge.notify(pdata.player, '这件是每局配发的起装，不能放进仓库。')
+        return false
+    end
+    if #prof.stash_items >= PlatformStore.get_stash_limit(pdata) then
+        HudBridge.notify(pdata.player, '仓库满了，先卖掉一些或扩建仓储中心。')
+        return false
+    end
+    table.remove(pdata.bag, bag_idx)
+    prof.stash_items[#prof.stash_items + 1] = { kind = item.kind, id = item.id, value = item.value, attachments = item.attachments }
+    ArchiveSystem.save_profile(pdata.player, prof)
+    HudBridge.notify(pdata.player, '已放回仓库：' .. InventorySystem.describe_item(item))
+    return true
+end
+
+local KIND_ORDER = { weapon = 1, armor = 2, fort = 3, attachment = 4, consumable = 5, throwable = 6, gadget = 7, valuable = 8 }
+
+---整理仓库：按类别排，类别内按价值从高到低
+function StashAndLoadout.sort_stash(pdata)
+    local items = pdata.profile.stash_items
+    table.sort(items, function(a, b)
+        local ka, kb = KIND_ORDER[a.kind] or 9, KIND_ORDER[b.kind] or 9
+        if ka ~= kb then
+            return ka < kb
+        elseif (a.value or 0) ~= (b.value or 0) then
+            return (a.value or 0) > (b.value or 0)
+        end
+        return a.id < b.id
+    end)
+    ArchiveSystem.save_profile(pdata.player, pdata.profile)
 end
 
 ---手动把仓库里的某件物品变现换成营地金币（用于首页解锁角色/天赋/蓝图）

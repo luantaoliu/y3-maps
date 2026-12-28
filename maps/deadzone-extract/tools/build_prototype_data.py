@@ -2,7 +2,7 @@
 """
 把 Lua 配置导出成 JSON，写进网页原型 docs/ui-prototype.html
 =======================================================================
-网页原型不另外维护数值：城市模板、世界法则、枪械、怪物、出货表都来自 configs/。
+网页原型不另外维护数值：街道骨架、地标模板、世界法则、枪械、怪物、出货表、关卡节奏都来自 configs/。
 改完配置后跑一次本脚本即可同步；--check 只核对是否过期，供测试使用。
 
   uv run --with lupa python tools/build_prototype_data.py [--check]
@@ -23,6 +23,9 @@ BLOCK = re.compile(r'(<script id="deadzone-data" type="application/json">)(.*?)(
 # 只在编辑器或商城里有意义的字段，网页用不到
 SKIP = {"unit_id_key", "unit_key", "store_key", "vfx_muzzle", "cash_reward", "exp_mult", "first_clear_cash",
         "unlock_rule", "unlocks_summary", "removed_summary", "default_contracts", "clear_title", "price_rmb"}
+
+# 街道骨架是 OpenStreetMap 的衍生数据库，按 ODbL 分发时署名要跟着数据走，网页界面也显示这一行
+CREDIT = {"text": "© OpenStreetMap contributors，ODbL", "url": "https://www.openstreetmap.org/copyright"}
 
 COLLECT = """
 local Roster   = require('configs.maps_roster')
@@ -63,7 +66,7 @@ for id, cfg in ipairs(Roster.LIST) do
         monster_pool = cfg.monster_pool, substitutes = cfg.substitutes, wave_extra = cfg.wave_extra,
         zones_enabled = cfg.zones_enabled, props = cfg.props, standing_water = cfg.standing_water,
         music_profile = cfg.music_profile, extraction_ids = cfg.extraction_ids, rules = cfg.rules,
-        exclusive_gadgets = cfg.exclusive_gadgets, guns = guns,
+        exclusive_gadgets = cfg.exclusive_gadgets, guns = guns, skeletons = cfg.skeletons,
         throwables = allowed(Gear.THROWABLES, function(t) return Roster.is_throwable_allowed(cfg, t) end),
         armors = allowed(Gear.ARMORS, function(a) return Roster.is_armor_allowed(cfg, a) end),
         forts = allowed(Forts.LIST, function(f, fc) return Roster.is_fort_allowed(cfg, f, fc) end),
@@ -84,6 +87,7 @@ return {
         yellow = Zones.ZONES.yellow.spawn_pool, red = Zones.ZONES.red.spawn_pool },
     heat = Depth.HEAT, modules = { order = Modules.ORDER, list = Modules.LIST, caps = Modules.CAPS },
     soundscape = require('configs.soundscape'), air = require('configs.air_support'),
+    flow = require('configs.survival_flow'),
 }
 """
 
@@ -108,6 +112,7 @@ def build() -> str:
     lua.globals().package.path = f"{MAP_ROOT.as_posix()}/?.lua;{REPO_ROOT.as_posix()}/?.lua"
     lua.execute("require('tools.y3_mock').install({ players = 0 })")
     data = to_python(lua.execute(COLLECT))
+    data["credit"] = CREDIT
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True).replace("</", "<\\/")
 
 

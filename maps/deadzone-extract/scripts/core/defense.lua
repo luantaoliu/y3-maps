@@ -5,6 +5,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local BaseCfg = require(ROOT .. 'configs.expedition')
 local Balance   = require(ROOT .. 'configs.game_balance')
 local Weapons   = require(ROOT .. 'configs.weapons')
 local Zombies   = require(ROOT .. 'configs.zombies')
@@ -30,18 +31,20 @@ function Defense.prepare(ext)
     ext.emergency = {}
     Hud.broadcast('圈内按 E 启动一次机关 · ' .. ext.point_cfg.device.hint)
     local squad = State.get_active_players()
-    local supply = false
+    local packs, strikes = 0, 0
     for _, p in ipairs(squad) do
-        if p.profile and p.profile.base and p.profile.base.radio then
-            supply = true
+        local radio = BaseCfg.building(p.profile, 'radio')
+        if radio then
+            packs, strikes = math.max(packs, radio.packs), math.max(strikes, radio.strikes or 0)
         end
         if ext.point_cfg.id ~= 4 and Inventory.has_cargo(p, 'sample') then
             Hud.notify(p.player, '警告！本点无法兑现核心实验样本。')
         end
     end
-    if supply then
-        resupply(squad, 1)
-        Hud.broadcast('无线电站已为小队补充当前武器弹药。')
+    if packs > 0 then
+        resupply(squad, packs)
+        State.air_strikes = State.air_strikes + strikes
+        Hud.broadcast('无线电站已为小队补充当前武器弹药' .. (strikes > 0 and '，并申请到一次空中支援。' or '。'))
     end
 end
 

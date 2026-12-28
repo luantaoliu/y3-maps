@@ -88,7 +88,7 @@ def check(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=["batch", "story"], default="batch")
-    parser.add_argument("--map", type=int, choices=[1, 2, 3], default=1)
+    parser.add_argument("--map", type=int, choices=[1, 2, 3], help="只算一张图；不填时批量模式算全部，story 用图 1")
     parser.add_argument("--players", type=int, choices=[1, 2, 3, 4], default=4)
     parser.add_argument("--profile", choices=list(PROFILE_NAMES), default="zero")
     parser.add_argument("--extract", type=int, choices=[1, 2, 3, 4], help="指定撤离点，默认取该城市的常规选择")
@@ -101,13 +101,15 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if args.mode == "story":
+        args.map = args.map or 1
         story(args)
         return 0
 
     # 每块覆盖一段种子；不同画像用同一批种子，差距只来自装备
     chunk = 50
     jobs = []
-    for map_id in MAP_NAMES:
+    maps = {args.map: MAP_NAMES[args.map]} if args.map else MAP_NAMES
+    for map_id in maps:
         for first in range(0, args.runs, chunk):
             for profile in PROFILE_NAMES:
                 for players in (1, 2, 3, 4):
@@ -123,7 +125,7 @@ def main():
     print(f"每组 {args.runs} 局，加守 {args.overtime} 次。胜 = 至少一人登机。")
     print("城市       画像         1人     2人     3人     4人     平均    走廊      人均带出   大红/局")
     rows = {}
-    for map_id, map_name in MAP_NAMES.items():
+    for map_id, map_name in maps.items():
         for profile, name in PROFILE_NAMES.items():
             cells = [totals[map_id, profile, n] for n in (1, 2, 3, 4)]
             rates = [100 * c[1] / c[0] for c in cells]
