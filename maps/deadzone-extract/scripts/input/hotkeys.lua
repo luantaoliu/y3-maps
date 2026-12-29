@@ -6,6 +6,10 @@
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
 local AirSupport          = require(ROOT .. 'configs.air_support')
+local Balance             = require(ROOT .. 'configs.game_balance')
+local MapZones            = require(ROOT .. 'configs.map_zones')
+local MapsRoster          = require(ROOT .. 'configs.maps_roster')
+local City                = require(ROOT .. 'scripts.core.city')
 local State               = require(ROOT .. 'scripts.core.state')
 local Channel             = require(ROOT .. 'scripts.core.channel')
 local HudBridge           = require(ROOT .. 'scripts.ui.hud_bridge')
@@ -137,6 +141,92 @@ local BINDINGS = {
     { 'KEY_3', function(p) PerkSystem.choose(p, 3) end },
 }
 
+local function find_right_click_target(p, pt)
+    if not pt then return nil end
+    -- 1. 右键点击开放的撤离点：走近自动呼救（等同 X）
+    if not State.extraction.active then
+        local eid, dist = ExtractionSystem.find_nearest_point(pt)
+        if eid and dist <= 420 and MapsRoster.is_extraction_enabled(State.current_map_cfg, eid) then
+            local ecfg = MapZones.EXTRACTION_POINTS[eid]
+            local center = ecfg and City.landmark_point(ecfg.point_key)
+            if center then
+                return { kind = 'extract', exit_id = eid, point = center, radius = Balance.INTERACTION.extract_call_radius }
+            end
+        end
+    end
+    -- 2. 右键点击可交互目标：倒地队友、肉鸽事件/箱子/商人/门、普通物资箱、安全屋
+    local best_pt, best_d = nil, 300
+    local function consider(target_pt)
+        if not target_pt then return end
+        local d = pt:get_distance_with(target_pt)
+        if d <= best_d then best_pt, best_d = target_pt, d end
+    end
+    for _, ally in ipairs(State.get_active_players()) do
+        if ally ~= p and ally.downed and ally.hero then
+            consider(ally.hero:get_point())
+        end
+    end
+    if State.rogue_raid and State.rogue_raid.objects then
+        for _, obj in ipairs(State.rogue_raid.objects) do
+            if not obj.gone then consider(obj.point) end
+        end
+    end
+    local crate_pt = AirdropAndCrates.nearest_point(pt, best_d)
+    if crate_pt then consider(crate_pt) end
+    for _, house in ipairs(Safehouse.list()) do
+        consider(house.point)
+    end
+    if best_pt then
+        return { kind = 'interact', point = best_pt, radius = math.max(320, Balance.interact_radius) }
+    end
+    return nil
+end
+
+local function execute_pending(p, target)
+    p.pending_interact = nil
+    if target.kind == 'extract' then
+        ExtractionSystem.call_extraction(p, target.exit_id, false)
+    else
+        Hotkeys.interact(p)
+    end
+end
+
+function Hotkeys.right_click(p, pt)
+    if not State.started or not State.ready(p) then return false end
+    if p.busy_action == 'call_extract' then
+        Channel.cancel(p)
+    end
+    if Channel.is_busy(p) or y3.game.current_game_run_time() < p.pinned_until then return false end
+    local target = find_right_click_target(p, pt or p.player:get_mouse_pos())
+    if not target then
+        p.pending_interact = nil
+        return false
+    end
+    if p.hero:get_point():get_distance_with(target.point) <= target.radius then
+        p.hero:stop()
+        execute_pending(p, target)
+    else
+        p.pending_interact = target
+    end
+    return true
+end
+
+local BINDING_MAP = {}
+for _, b in ipairs(BINDINGS) do
+    BINDING_MAP[b[1]] = b
+end
+
+function Hotkeys.trigger_action(p, key_name)
+    local b = BINDING_MAP[key_name]
+    if not b or not State.started or not State.ready(p) then return false end
+    if not b.always and (Channel.is_busy(p) or y3.game.current_game_run_time() < p.pinned_until) then
+        return false
+    end
+    p.pending_interact = nil
+    b[2](p)
+    return true
+end
+
 local function bind(key_name, handler, always)
     y3.game:event('键盘-按下', y3.const.KeyboardKey[key_name], function(_, data)
         local pdata = data.player and State.get_player(data.player:get_id())
@@ -146,6 +236,7 @@ local function bind(key_name, handler, always)
         if not always and (Channel.is_busy(pdata) or y3.game.current_game_run_time() < pdata.pinned_until) then
             return
         end
+        pdata.pending_interact = nil
         handler(pdata)
     end)
 end
@@ -159,6 +250,24 @@ function Hotkeys.register()
     for _, id in ipairs(AirSupport.ORDER) do
         bind(AirSupport.LIST[id].key, function(p) StrikeSystem.call(p, id) end)
     end
+    y3.game:event('鼠标-按下', y3.const.MouseKey.RIGHT, function(_, data)
+        local pdata = data.player and State.get_player(data.player:get_id())
+        if pdata then Hotkeys.right_click(pdata) end
+    end)
+    y3.ltimer.loop(0.25, function()
+        if not State.started or State.ended then return end
+        for _, p in ipairs(State.get_active_players()) do
+            local target = p.pending_interact
+            if target and State.ready(p) and not Channel.is_busy(p) then
+                if p.hero:get_point():get_distance_with(target.point) <= target.radius then
+                    p.hero:stop()
+                    execute_pending(p, target)
+                end
+            elseif target then
+                p.pending_interact = nil
+            end
+        end
+    end)
 end
 
 return Hotkeys

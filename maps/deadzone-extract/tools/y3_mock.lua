@@ -344,6 +344,7 @@ function Mock.install(opts)
         util = strict({ sortPairs = Mock.sorted }, 'y3.util'),
         config = { sync = {} },
         const = { KeyboardKey = setmetatable({}, { __index = function(_, k) return k end }),
+            MouseKey = setmetatable({}, { __index = function(_, k) return k end }),
             RoleType = { USER = 1 }, RoleStatus = { PLAYING = 1 },
             PointLightAttribute = strict({ ['颜色的R值'] = 'light_color_r', ['颜色的G值'] = 'light_color_g', ['颜色的B值'] = 'light_color_b',
                 ['光源范围'] = 'light_range', ['光源强度'] = 'light_intensity' }, 'PointLightAttribute') },

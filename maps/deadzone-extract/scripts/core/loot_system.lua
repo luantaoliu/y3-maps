@@ -6,6 +6,10 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Generator = require(ROOT .. 'scripts.core.loot_generator')
+local Patterns = require(ROOT .. 'configs.rogue_affixes')
+local Affix = require(ROOT .. 'scripts.core.affix_generator')
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
 local MetaUnlocks        = require(ROOT .. 'configs.meta_unlocks')
 local Rarity             = require(ROOT .. 'configs.rarity')
 local Weapons            = require(ROOT .. 'configs.weapons')
@@ -51,6 +55,7 @@ function LootSystem.context(pdata)
     local map_cfg = State.current_map_cfg
     return {
         map_cfg    = map_cfg,
+        equipment_only = not State.uses_cash(),
         luck       = 1 + MetaUnlocks.talent_bonus(pdata.profile, 'scavenger') + pdata.perk_mods.luck_bonus,
         red_mult   = State.difficulty_cfg.red_mult * State.mutator_mult('red_bonus'),
         value_mult = map_cfg.rules.loot_value_mult * State.difficulty_cfg.loot_mult * State.game_mode_cfg.loot_mult
@@ -69,7 +74,11 @@ end
 local GRANT = {}
 
 local function to_bag(pdata, drop, name, rarity, hint)
-    if InventorySystem.add_item(pdata, { kind = drop.kind, id = drop.id, value = drop.value }) then
+    if InventorySystem.add_item(pdata, { kind = drop.kind, id = drop.id, value = drop.value, mod=drop.mod }) then
+        if pdata.rogue then
+            HudBridge.notify(pdata.player, '搜到 ' .. Rarity.format(rarity, name) .. (hint or ''))
+            return
+        end
         HudBridge.notify(pdata.player, string.format('搜到 %s（$%d）%s', Rarity.format(rarity, name), drop.value, hint or ''))
     end
 end
@@ -104,7 +113,12 @@ end
 function GRANT.weapon(pdata, drop)
     local cfg = Weapons.get(drop.id)
     if not pdata.weapons[2] or pdata.weapons[2].loan then
-        WeaponSystem.equip(pdata, drop.id, 2, true)
+        if WeaponSystem.equip(pdata, drop.id, 2, true) then
+            pdata.weapons[2].mod=drop.mod
+            WeaponSystem.refresh_speed(pdata)
+        else
+            to_bag(pdata, drop, cfg.cn_name, cfg.rarity, ' -equip 格号换装')
+        end
     else
         to_bag(pdata, drop, cfg.cn_name, cfg.rarity, ' -equip 格号换装')
     end
@@ -118,7 +132,7 @@ end
 function GRANT.armor(pdata, drop)
     local cfg = ArmorAndThrowables.get_armor(drop.id)
     local worn = pdata.armor and ArmorAndThrowables.get_armor(pdata.armor.id)
-    if not worn or cfg.damage_reduce > worn.damage_reduce then
+    if not pdata.rogue and (not worn or cfg.damage_reduce > worn.damage_reduce) then
         ArmorSystem.equip(pdata, drop.id)
     else
         to_bag(pdata, drop, cfg.name, cfg.rarity)
@@ -126,6 +140,7 @@ function GRANT.armor(pdata, drop)
 end
 
 function GRANT.valuable(pdata, drop)
+    if pdata.rogue then return end
     local cfg = LootAndContracts.VALUABLES[drop.id]
     to_bag(pdata, drop, cfg.name, cfg.rarity)
     if drop.red then
@@ -143,8 +158,14 @@ end
 
 ---@param pdata table
 ---@param drops table[]
-function LootSystem.grant(pdata, drops)
+function LootSystem.grant(pdata, drops, rng)
     for _, drop in ipairs(drops) do
+        if pdata.rogue and drop.mod==nil and (drop.kind=='weapon' or drop.kind=='armor') then
+            local base=drop.kind=='weapon' and Weapons.get(drop.id) or ArmorAndThrowables.get_armor(drop.id)
+            if Patterns.tiers[base.rarity] then
+                drop=setmetatable({mod=Affix.generate(drop.kind,base.rarity,Generator.random_source(rng))},{__index=drop})
+            end
+        end
         GRANT[drop.kind](pdata, drop)
     end
 end
@@ -166,7 +187,7 @@ end
 ---@return number
 function LootSystem.search_seconds(pdata, zone_id)
     local base = LootAndContracts.ZONE_LOOT_TABLES[zone_id].search_time * State.game_mode_cfg.search_speed
-    return math.max(0.5, base * Tuning.final(pdata, 'interact',
+    return math.max(0.5, base / (1+(pdata.growth and pdata.growth.search or 0)) / (RogueGear.passive(pdata,'search') or 1) * Tuning.final(pdata, 'interact',
         pdata.perk_mods.search_speed_mult * ((pdata.class_cfg and pdata.class_cfg.search_speed_mult) or 1) * squad_search_mult()))
 end
 
@@ -203,9 +224,9 @@ function LootSystem.start_search(pdata, box, consume)
             return
         end
         consume()
-        local drops, high = LootRoller.roll(box.rng, box.zone_id, box.theme, LootSystem.context(pdata))
+        local drops, high = LootRoller.roll_box(box, LootSystem.context(pdata))
         pdata.loot_pity = high and 0 or pdata.loot_pity + 1
-        LootSystem.grant(pdata, drops)
+        LootSystem.grant(pdata, drops,box.rng)
         EventBus.emit('crate_searched', { pdata = pdata, zone_id = box.zone_id })
     end, nearby)
     return true

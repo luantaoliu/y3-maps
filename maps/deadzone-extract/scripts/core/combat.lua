@@ -11,6 +11,8 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
+local Check = require(ROOT .. 'scripts.core.loot_checks')
 local Balance = require(ROOT .. 'configs.game_balance')
 local Zombies = require(ROOT .. 'configs.zombies')
 local State   = require(ROOT .. 'scripts.core.state')
@@ -50,6 +52,10 @@ function Combat.hit_zombie(zdata, raw, info)
     if raw <= 0 or not usable(target) then
         return 0
     end
+    if zdata.fragile_until and y3.game.current_game_run_time()<zdata.fragile_until then raw=raw*zdata.fragile_mult end
+    local owner=info.source and info.source.pdata
+    local leech=zdata.cfg.is_boss and RogueGear.passive(owner,'leech')
+    local previous=leech and target:get_hp()
     local final = Zombies.apply_armor(raw, zdata.armor or 0, math.min(0.95, info.pen or 0))
     zdata.last_channel = info.channel
     if info.source and info.source.pdata then
@@ -78,6 +84,7 @@ function Combat.hit_zombie(zdata, raw, info)
     if not ok then
         error(err, 0)
     end
+    if leech and State.ready(owner) then owner.hero:add_hp(math.min(previous,final)*leech) end
     return final
 end
 
@@ -137,12 +144,65 @@ end
 ---@param scale number
 function Combat.apply_on_hit(on_hit, point, source, scale)
     local x, y = point:get_x(), point:get_y()
+    local boost=RogueGear.passive(source and source.pdata,'amplify')
+    local mult=boost and boost[on_hit.stimulus] or 1
     if on_hit.burst then
         State.world:burst(on_hit.burst, x, y, { source = source, scale = scale })
     else
-        State.world:stimulate(on_hit.stimulus, x, y, on_hit.radius, on_hit.power * scale, {
+        State.world:stimulate(on_hit.stimulus, x, y, on_hit.radius * mult, on_hit.power * scale * mult, {
             source = source, by_team = { squad = on_hit.squad_power, fort = 0 },
         })
+    end
+end
+
+-- 弹射按可见距离逐跳选取不同目标。每个落点仍交给世界模拟处理导电和点燃。
+function Combat.gun_effect(effect, target, point, source, scale, rng)
+    if effect.chance ~= nil then
+        if rng == nil then rng = math.random end
+        Check.probability(effect.chance,'on_hit.chance')
+        assert(type(rng)=='function','on_hit.rng 必须为函数')
+        local roll = rng()
+        assert(type(roll)=='number' and roll>=0 and roll<1, 'on_hit.rng 必须返回 [0,1) 内的数')
+        if roll >= effect.chance then return end
+    end
+    if effect.jumps ~= nil then
+        Check.integer(effect.jumps,'on_hit.jumps',0)
+        assert(type(effect.reach)=='number' and effect.reach>0 and effect.reach<math.huge, 'on_hit.reach 必须是有限正数')
+    end
+    if target.unit:is_alive() then
+        local f=effect.freeze
+        if f then
+            local now=y3.game.current_game_run_time()
+            target.frost=(now<=(target.frost_until or -1) and target.frost or 0)+1
+            target.frost_until=now+f.window
+            if target.frost>=f.hits then
+                target.frost,target.fragile_until,target.fragile_mult=0,now+f.duration,f.mult
+                Combat.stun_zombie(target,f.duration)
+            end
+        end
+        if effect.strip then
+            target.armor=target.armor*(1-effect.strip)
+            if effect.wet_radius and State.world:has_status(target.entity,'wet') then
+                effect=setmetatable({radius=effect.wet_radius},{__index=effect})
+            end
+        end
+        if effect.push then
+            Combat.release_prey_of(target)
+            State.world:shove(target.entity,source.pdata.hero:get_point():get_angle_with(point),effect.push,source)
+        end
+    end
+    Combat.apply_on_hit(effect, point, source, scale)
+    if effect.jumps == nil then return end
+    local seen = {[target]=true}
+    for _=1,effect.jumps do
+        local hit
+        for _, z in ipairs(Combat.visible_zombies(point, effect.reach, source.pdata.player, effect.jumps+1)) do
+            if not seen[z] then hit = z break end
+        end
+        if not hit then break end
+        seen[hit] = true
+        point = hit.unit:get_point()
+        Combat.apply_on_hit(effect, point, source, scale)
     end
 end
 
@@ -155,7 +215,7 @@ function Combat.refresh_zombie_speed(zdata)
     local now = y3.game.current_game_run_time()
     local slow = now < (zdata.slowed_until or 0) and zdata.slow_factor or 1
     local env = zdata.entity and zdata.entity.speed_mult or 1
-    zdata.unit:set_attr('移动速度', math.max(20, math.floor(zdata.base_speed * slow * env)))
+    zdata.unit:set_attr('移动速度', math.max(20, math.floor(zdata.base_speed * slow * env * (zdata.warp or 1))))
 end
 
 ---@param zdata table

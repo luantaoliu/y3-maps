@@ -10,6 +10,8 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Gear = require(ROOT .. 'configs.rogue_gear')
+local Combat = require(ROOT .. 'scripts.core.combat')
 local Rarity             = require(ROOT .. 'configs.rarity')
 local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
 local GameBalance        = require(ROOT .. 'configs.game_balance')
@@ -29,14 +31,14 @@ ArmorSystem.on_armor_changed = nil
 ---@param pdata table
 ---@param armor_id string
 ---@return boolean
-function ArmorSystem.equip(pdata, armor_id)
+function ArmorSystem.equip(pdata, armor_id, durability)
     local acfg = ArmorAndThrowables.get_armor(armor_id)
     if not acfg then
         return false
     end
     pdata.armor = {
         id             = acfg.id,
-        durability     = acfg.max_durability,
+        durability     = durability or acfg.max_durability,
         max_durability = acfg.max_durability,
     }
     if ArmorSystem.on_armor_changed then
@@ -46,9 +48,25 @@ function ArmorSystem.equip(pdata, armor_id)
         '穿戴护甲：%s（减伤 %d%% | 耐久 %d | 移速修正 %d）',
         Rarity.format(acfg.rarity, acfg.name),
         math.floor(acfg.damage_reduce * 100),
-        acfg.max_durability,
+        math.floor(pdata.armor.durability),
         acfg.move_penalty or 0
     ))
+    return true
+end
+
+function ArmorSystem.equip_bag(p, index)
+    local item = p.bag[index]
+    if not p.rogue or not item or item.owner_pid ~= p.player_id or item.kind ~= 'armor' then return false end
+    local old = p.armor
+    if not ArmorSystem.equip(p, item.id, item.durability) then return false end
+    p.armor.mod=item.mod
+    if ArmorSystem.on_armor_changed then ArmorSystem.on_armor_changed(p) end
+    if old then
+        p.bag[index] = {kind='armor', id=old.id, owner_pid=p.player_id,
+            durability=old.durability, mod=old.mod, value=ArmorAndThrowables.get_armor(old.id).value}
+    else
+        table.remove(p.bag, index)
+    end
     return true
 end
 
@@ -63,7 +81,7 @@ function ArmorSystem.repair(pdata, amount)
     local prof = pdata.profile or {}
     local bench_mult = 1 + ArmorAndThrowables.hideout_level('armory_bench', prof.armory_level).repair_bonus
     local plat_mult = 1 + PlatformStore.perk(pdata.player, 'repair_bonus', 0)
-    local gain = math.floor(amount * bench_mult * plat_mult)
+    local gain = math.floor(amount * bench_mult * plat_mult * (Gear.armor(pdata,"repair") or 1))
     pdata.armor.durability = math.min(pdata.armor.max_durability, (pdata.armor.durability or 0) + gain)
     HudBridge.play_sfx_2d('armor_repair', pdata.player)
     HudBridge.notify(pdata.player, string.format(
@@ -76,7 +94,7 @@ end
 ---消耗背包中的 1 块【军用防弹插板】读条修甲（快捷键 K 或 -repair_armor）
 ---@param pdata table
 ---@return boolean
-function ArmorSystem.use_armor_plate(pdata)
+function ArmorSystem.use_armor_plate(pdata, selected)
     if not State.ready(pdata) or Channel.is_busy(pdata) then
         return false
     end
@@ -88,7 +106,7 @@ function ArmorSystem.use_armor_plate(pdata)
         HudBridge.notify(pdata.player, '当前护甲耐久已满，无需更换插板。')
         return false
     end
-    local index = InventorySystem.find_consumable(pdata, 'armor_plate')
+    local index = InventorySystem.find_consumable(pdata, 'armor_plate', selected)
     if not index then
         HudBridge.notify(pdata.player, '背包里没有【军用防弹插板】（可在营地购买或搜箱获取）。')
         return false
@@ -120,7 +138,7 @@ function ArmorSystem.get_pounce_resist(pdata)
         return 0
     end
     local acfg = ArmorAndThrowables.get_armor(pdata.armor.id)
-    return (acfg and acfg.pounce_resist) or 0
+    return math.min(1,((acfg and acfg.pounce_resist) or 0)+(Gear.armor(pdata,'resist') or 0))
 end
 
 ---启动护甲与临时护盾减伤监听
@@ -135,12 +153,23 @@ function ArmorSystem.start()
         if not inst then
             return
         end
+        if pdata.rogue and y3.game.current_game_run_time()<(pdata.rogue.immune_until or 0) then
+            inst:set_damage(0)
+            return
+        end
         local raw_dmg = inst:get_damage() or 0
         if raw_dmg <= 0 then
             return
         end
 
         local now = y3.game.current_game_run_time()
+        local shield=pdata.rogue and pdata.rogue.shield
+        if shield and now<pdata.rogue.shield_until and data.source_unit and State.zombies[data.source_unit:get_id()] then
+            local pt=data.source_unit:get_point()
+            if pt:get_distance_with(target:get_point())<=shield.range then
+                State.world:schedule_burst(shield.burst,pt:get_x(),pt:get_y(),{source=Combat.source_of(pdata)})
+            end
+        end
         local remaining = raw_dmg
 
         -- 1. 优先消耗临时护盾（如防化重盾手 [C] 技能）
@@ -167,13 +196,31 @@ function ArmorSystem.start()
             return
         end
 
-        local absorbed = remaining * acfg.damage_reduce
+        local mod=pdata.armor.mod
+        local shock=Gear.armor(pdata,'shock')
+        local resistance=mod and mod.channel=='bullet' and data.is_normal_hit and mod.resistance or 0
+        local absorbed = remaining * math.min(1,acfg.damage_reduce+(Gear.armor(pdata,'reduce') or 0)+resistance)
         local final_dmg = math.max(1, remaining - absorbed)
         inst:set_damage(final_dmg)
 
         local wear_mult = (pdata.class_cfg and pdata.class_cfg.armor_wear_mult) or 1.0
-        pdata.armor.durability = math.max(0, pdata.armor.durability - absorbed * wear_mult)
+        pdata.armor.durability = math.max(0, pdata.armor.durability - absorbed * wear_mult * (Gear.armor(pdata,'wear') or 1))
         if pdata.armor.durability <= 0 then
+            if shock then
+                local pt=pdata.hero:get_point()
+                -- 击退碰撞可能同步击杀下一只，不能在遍历怪物表时执行击退。
+                local targets={}
+                for _,z in y3.util.sortPairs(State.zombies) do
+                    if z.unit:is_alive() and pt:get_distance_with(z.unit:get_point())<=shock.radius then
+                        targets[#targets+1]=z
+                    end
+                end
+                for _,z in ipairs(targets) do
+                    if State.zombies[z.unit:get_id()]==z and z.unit:is_alive() then
+                        State.world:shove(z.entity,pt:get_angle_with(z.unit:get_point()),shock.push,Combat.source_of(pdata))
+                    end
+                end
+            end
             HudBridge.play_sfx_2d('armor_break', pdata.player)
             HudBridge.notify(pdata.player, '|cFFEF4444警告：你的防弹衣插板已碎裂失效！按 K 用插板修复或更换护甲！|r')
         end

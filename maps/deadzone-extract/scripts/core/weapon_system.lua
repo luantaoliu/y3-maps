@@ -10,6 +10,9 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Effects = require(ROOT .. 'scripts.core.rogue_effects')
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
+local Equipment = require(ROOT .. 'scripts.core.rogue_equipment')
 local BaseCfg            = require(ROOT .. 'configs.expedition')
 local MetaUnlocks        = require(ROOT .. 'configs.meta_unlocks')
 local Rarity             = require(ROOT .. 'configs.rarity')
@@ -46,7 +49,7 @@ function WeaponSystem.refresh_speed(pdata)
     local slot = pdata.weapons[pdata.active_slot]
     local wcfg = slot and Weapons.get(slot.weapon_id)
     local gun = wcfg and wcfg.move_speed_bonus or 0
-    local gain = math.max(0, gun) + Tuning.sum(pdata, 'move_add')
+    local gain = (RogueGear.passive(pdata,'speed') or 0) + math.max(0, gun) + Tuning.sum(pdata, 'move_add')
     local burden = math.min(0, gun)
     if pdata.perk_mods and pdata.perk_mods.ignore_heavy_slow then
         burden = 0
@@ -67,6 +70,7 @@ function WeaponSystem.refresh_speed(pdata)
         local acfg = ArmorAndThrowables.get_armor(pdata.armor.id)
         burden = burden + (acfg.move_penalty or 0) * ((pdata.class_cfg and pdata.class_cfg.armor_slow_mult) or 1)
     end
+    gain=gain+(RogueGear.armor(pdata,'move') or 0)
     if Inventory.has_cargo(pdata, 'gold') then
         burden = burden - base * 0.15
     end
@@ -122,7 +126,7 @@ end
 ---@param grant_starter_ammo boolean?
 ---@param preset_attachments table?
 ---@return boolean
-function WeaponSystem.equip(pdata, weapon_id, slot_idx, grant_starter_ammo, preset_attachments)
+function WeaponSystem.equip(pdata, weapon_id, slot_idx, grant_starter_ammo, preset_attachments, unique_id)
     local wcfg = Weapons.get(weapon_id)
     if not wcfg then
         return false
@@ -138,11 +142,19 @@ function WeaponSystem.equip(pdata, weapon_id, slot_idx, grant_starter_ammo, pres
     end
 
     local old = pdata.weapons[target_slot]
+    if pdata.rogue and Equipment.count({attachments=preset_attachments}) > Equipment.limit({weapon_id=weapon_id, unique_id=unique_id}) then
+        HudBridge.notify(pdata.player, '该武器的预装配件超出品质容量。')
+        return false
+    end
+    if old and pdata.rogue and (old.loan or old.weapon_id == 'glock19') and Equipment.count(old) > 0 then
+        HudBridge.notify(pdata.player, '请先迁移或拆下起始枪的配件。')
+        return false
+    end
     if old and not old.loan and old.weapon_id ~= 'glock19' then
         local prev = Weapons.get(old.weapon_id)
         if not Inventory.add_item(pdata, {
             kind = 'weapon', id = old.weapon_id, value = prev.value,
-            slot = old, attachments = old.attachments,
+            slot = old, mod=old.mod, attachments = old.attachments, unique_id = old.unique_id,
         }) then
             return false
         end
@@ -150,22 +162,26 @@ function WeaponSystem.equip(pdata, weapon_id, slot_idx, grant_starter_ammo, pres
     pdata.weapons[target_slot] = {
         weapon_id   = weapon_id,
         mag         = wcfg.mag_size,
-        attachments = preset_attachments,
+        attachments = preset_attachments, unique_id = unique_id,
     }
     pdata.active_slot = target_slot
     pdata.reloading   = false
 
     if grant_starter_ammo then
-        local bench = ArmorAndThrowables.hideout_level('armory_bench', (pdata.profile or {}).armory_level)
+        local bonus=0
+        if State.uses_cash() then
+            bonus=ArmorAndThrowables.hideout_level('armory_bench', (pdata.profile or {}).armory_level).ammo_bonus
+        end
         Inventory.add_ammo(pdata, wcfg.ammo_type,
-            math.floor(LootAndContracts.AMMO[wcfg.ammo_type].pack_amount * 2 * (1 + bench.ammo_bonus)))
+            math.floor(LootAndContracts.AMMO[wcfg.ammo_type].pack_amount * 2 * (1 + bonus)))
     end
 
     WeaponSystem.refresh_speed(pdata)
+    local unique = RogueGear.unique(unique_id)
     HudBridge.notify(pdata.player, string.format(
         '已装备槽位 %d：%s（%s | 弹匣 %d | 枪声半径 %d%s）',
         target_slot,
-        Rarity.format(wcfg.rarity, wcfg.cn_name),
+        Rarity.format(unique and unique.rarity or wcfg.rarity, unique and unique.name or wcfg.cn_name),
         wcfg.caliber_display,
         wcfg.mag_size,
         wcfg.noise_radius,
@@ -190,7 +206,9 @@ function WeaponSystem.switch_slot(pdata, target_slot)
 
     local wcfg = Weapons.get(pdata.weapons[next_slot].weapon_id)
     if wcfg then
-        HudBridge.notify(pdata.player, '切换武器 → ' .. Rarity.format(wcfg.rarity, wcfg.cn_name))
+        local unique = RogueGear.unique(pdata.weapons[next_slot].unique_id)
+        HudBridge.notify(pdata.player, '切换武器 → ' .. Rarity.format(
+            unique and unique.rarity or wcfg.rarity, unique and unique.name or wcfg.cn_name))
     end
 end
 
@@ -294,6 +312,11 @@ local function roll_damage(pdata, zdata, wcfg, eff, dist)
     local elite = zdata.cfg.is_special or zdata.cfg.is_boss
     local raw = eff.damage * mods.gun_dmg_mult
 
+    if eff.affixes then
+        for _, status in ipairs({'wet','burning','electrified'}) do
+            if eff.affixes[status] and State.world:has_status(zdata.entity,status) then raw=raw*eff.affixes[status] end
+        end
+    end
     if eff.suppressed then
         raw = raw * mods.suppressed_dmg_mult * State.mutator_mult('suppressed_dmg_mult')
     end
@@ -319,6 +342,7 @@ local function roll_damage(pdata, zdata, wcfg, eff, dist)
     end
 
     local pen = eff.armor_pen + mods.armor_pen_add + Tuning.sum(pdata, 'pen_add')
+    if elite and eff.elite_pen then pen=pen+eff.elite_pen end
     if pdata.boosters.ap_ammo_kit then
         local kit = ArmorAndThrowables.CAMP_SHOP.boosters.ap_ammo_kit
         pen = pen + kit.armor_pen_add
@@ -331,13 +355,14 @@ local function roll_damage(pdata, zdata, wcfg, eff, dist)
     local far = (wcfg.category == 'sniper' or wcfg.category == 'dmr') and dist >= 900
     local critical = math.random() < eff.crit_chance + mods.crit_chance_add + (far and 0.10 or 0)
     if critical then
+        if elite and eff.weakness then raw=raw*eff.weakness end
         raw = raw * ((wcfg.crit_mult or 1.6) + mods.crit_mult_add)
     end
     return raw, math.min(0.95, pen), critical
 end
 
 ---命中一只感染者：伤害 + 命中反馈
-local function hit_zombie(pdata, zdata, wcfg, eff, dist)
+local function hit_zombie(pdata, zdata, wcfg, eff, dist, first_hit)
     local raw, pen, critical = roll_damage(pdata, zdata, wcfg, eff, dist)
     local armor = zdata.armor or 0
     local point = zdata.unit:get_point()
@@ -345,6 +370,32 @@ local function hit_zombie(pdata, zdata, wcfg, eff, dist)
         source = Combat.source_of(pdata), pen = pen, channel = 'bullet',
         attacker = pdata.hero, critical = critical, common_attack = true,
     })
+    if first_hit and eff.on_hit then
+        Combat.gun_effect(eff.on_hit, zdata, point, Combat.source_of(pdata), eff.damage / wcfg.damage * (eff.effect_scale or 1))
+    end
+    if first_hit and eff.chem then Combat.gun_effect(eff.chem,zdata,point,Combat.source_of(pdata),1) end
+    if not zdata.unit:is_alive() and eff.affixes and eff.affixes.refund then
+        local slot=pdata.weapons[pdata.active_slot]
+        slot.mag=math.min(eff.mag_size,slot.mag+eff.affixes.refund)
+    end
+    if not zdata.unit:is_alive() and eff.kill then
+        Effects.on_kill(eff.kill,point,Combat.source_of(pdata),math.random)
+    end
+    if eff.push and zdata.unit:is_alive() then
+        State.world:shove(zdata.entity,pdata.hero:get_point():get_angle_with(point),eff.push,Combat.source_of(pdata))
+    end
+    if eff.split then
+        local remaining = eff.split.split_count
+        for _, other in ipairs(Combat.visible_zombies(point, eff.range, pdata.player, remaining + 1)) do
+            if other ~= zdata then
+                Combat.hit_zombie(other, raw * eff.split.split_ratio, {
+                    source=Combat.source_of(pdata), pen=pen, channel='bullet', attacker=pdata.hero,
+                })
+                remaining = remaining - 1
+                if remaining == 0 then break end
+            end
+        end
+    end
     -- 重甲跳弹火花与叮当声，暴击清脆音，肉体血雾
     local ricochet = armor >= 15 and pen < 0.45
     HudBridge.spawn_vfx(ricochet and 'hit_armor_spark' or wcfg.vfx_hit, point,
@@ -419,6 +470,7 @@ end
 
 ---@param aim table { point, zdata? , prop? }
 local function fire_once(pdata, aim, wcfg, eff, slot, now, tick_dt)
+    if slot.unique_id then Equipment.fired(slot, now) end
     local hero = pdata.hero
     local origin = hero:get_point()
     local aim_deg = origin:get_angle_with(aim.point)
@@ -458,7 +510,7 @@ local function fire_once(pdata, aim, wcfg, eff, slot, now, tick_dt)
             order[#order + 1] = zdata
         end
         rec.pellets = rec.pellets + 1
-        hit_zombie(pdata, zdata, wcfg, eff, dist)
+        hit_zombie(pdata, zdata, wcfg, eff, dist, rec.pellets == 1)
     end
     local cone = pellets > 1 and 9.0 or 6.0
     for _ = 1, pellets do
@@ -711,10 +763,14 @@ function WeaponSystem.equip_bag(p, index)
         return
     end
     table.remove(p.bag, index)
-    if not WeaponSystem.equip(p, item.id, p.active_slot, false, item.attachments) then
+    -- 备用枪位会在断弹时重建，不能把背包里的正式武器装到该位置。
+    local target=p.active_slot
+    if p.rogue and target==3 then target=2 end
+    if not WeaponSystem.equip(p, item.id, target, false, item.attachments, item.unique_id) then
         table.insert(p.bag, index, item)
-    elseif item.slot then
-        p.weapons[p.active_slot] = item.slot
+    else
+        if item.slot then p.weapons[p.active_slot] = item.slot end
+        p.weapons[p.active_slot].mod=item.mod or p.weapons[p.active_slot].mod
         WeaponSystem.refresh_speed(p)
     end
 end
@@ -745,4 +801,5 @@ function WeaponSystem.focus_mouse(p)
     HudBridge.broadcast(string.format('|cFFFACC15【小队集火】%s 标记了目标！6秒内全队优先射击且增伤 +10%%！|r', HudBridge.display_name(p)))
 end
 
+Equipment.on_change = WeaponSystem.refresh_speed
 return WeaponSystem

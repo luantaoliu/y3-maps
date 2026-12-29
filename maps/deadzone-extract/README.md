@@ -5,6 +5,20 @@
 > **核心**：城市取自真实老城区的街道走向，再由种子裁切生成；水、油、火、电、酸、冰、可燃气和冲击力按同一套世界法则互相反应<br>
 > **目标引擎**：网易 Y3 编辑器，基于 [libs/y3-lualib](../../libs/y3-lualib)
 
+## 按尺寸生成山地
+
+运行 `python tools/generate_map.py mountain.json --width 400 --height 400 --seed 582951 --river-count 2 --cache-count 3` 生成独立场景包。查看[参数、测试与导入](docs/mountain-generator.md)和[400 米样图](docs/previews/mountain-caches.png)。
+
+## 雾松岭 · 当前 Y3 试玩场景
+
+本地 `DeadzoneExtract/EntryMap` 使用[雾松岭](configs/ridge.lua)。约 348 米盘山路串起山脚营地、西侧回头弯和山顶停机坪。8 条林径提供近路，4 处闸门全部关闭时仍可撤离。查看[编辑器实景](docs/previews/ridge-y3.png)和[接入方法](docs/04-windows-30min-quickstart.md#雾松岭)。
+
+路线设计参考了[《战区》Verdansk 战术图](https://www.callofduty.com/guides/tac-atlas-verdansk)的林间穿行路线与[《漫漫长夜》Sundered Pass](https://www.thelongdark.com/news/tales-from-the-far-territory-part-five-now-live/)的山顶地标。道路、营地与山体由[本项目的生成器](tools/build_ridge.py)生成。
+
+## 滨海都会 · 海关大道
+
+另保留[海关大道固定街区](configs/bayfront.lua)，共 16 个街区、4 个撤离点、4 间安全屋。查看[编辑器实景](docs/previews/bayfront-y3.png)和[接入方法](docs/04-windows-30min-quickstart.md#海关大道)。网页试玩继续使用随机路网。
+
 ## 从这里开始
 
 | 想做什么 | 看哪里 |

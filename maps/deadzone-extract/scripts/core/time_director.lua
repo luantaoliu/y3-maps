@@ -14,7 +14,7 @@ local City          = require(ROOT .. 'scripts.core.city')
 local EventBus      = require(ROOT .. 'scripts.core.event_bus')
 local HudBridge     = require(ROOT .. 'scripts.ui.hud_bridge')
 local ZombieAI      = require(ROOT .. 'scripts.core.zombie_ai')
-local ArchiveSystem = require(ROOT .. 'scripts.meta.archive_system')
+local Settlement = require(ROOT .. 'scripts.core.raid_settlement')
 local SquadRescue   = require(ROOT .. 'scripts.core.squad_rescue')
 local HordeDirector = require(ROOT .. 'scripts.core.horde_director')
 
@@ -52,6 +52,21 @@ local function spawn_allowed(pt)
         end
     end
     return true
+end
+
+-- 一局只布置一次。沿用战区怪物映射、安全距离与存活上限。
+local function spawn_cache_guards()
+    if State.game_mode_id == 'endless_hold' or State.ended then return end
+    local cfg = GameBalance.ZOMBIE_DIRECTOR
+    local cap = math.min(cfg.alive_cap, cfg.ambient_cap_base + State.human_count * cfg.ambient_cap_per_player)
+    local types = { 'walker', 'runner', 'riot' }
+    for i, spot in ipairs(City.layout.cache_guards or {}) do
+        if State.count_alive_zombies() >= cap then break end
+        local pt = y3.point.create(spot.x, spot.y, 0)
+        if spawn_allowed(pt) then
+            ZombieAI.spawn_one(types[(i-1)%3+1], pt)
+        end
+    end
 end
 
 ---在各风险层维持适度的游荡感染者（不超出总上限以保流畅帧率）
@@ -102,6 +117,7 @@ function TimeDirector.start()
 
     -- 开局预刷一波基础生态怪
     y3.ltimer.wait(2.0, function()
+        spawn_cache_guards()
         replenish_ambient_zombies()
     end)
 
@@ -157,7 +173,7 @@ function TimeDirector.start()
             for _, pdata in y3.util.sortPairs(State.players) do
                 if pdata.alive and not pdata.extracted then
                     pdata.alive = false
-                    ArchiveSystem.settle_player(pdata, false, 1.0)
+                    Settlement.settle_player(pdata, false, 1.0)
                 end
             end
             SquadRescue.check_match_end()

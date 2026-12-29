@@ -7,6 +7,8 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local RogueConfig = require(ROOT .. 'configs.rogue_raid')
+local RogueRaid = require(ROOT .. 'scripts.core.rogue_raid')
 local Weapons         = require(ROOT .. 'configs.weapons')
 local MapZones        = require(ROOT .. 'configs.map_zones')
 local Balance         = require(ROOT .. 'configs.game_balance').INTERACTION
@@ -44,12 +46,12 @@ end
 
 ---每个风险层开局激活多少箱
 ---@return table<string, integer>
-function AirdropAndCrates.crate_quota(map_cfg, human_count)
+function AirdropAndCrates.crate_quota(map_cfg, human_count, shared)
     local quota = {}
     for _, zone in ipairs(map_cfg.zones_enabled) do
         local base = zone == 'red' and Balance.crates_per_red or Balance.crates_per_normal
         -- 四人局至少保证每人七次搜索
-        quota[zone] = math.max(base, math.ceil(human_count * 7 / #map_cfg.zones_enabled))
+        quota[zone] = shared and base or math.max(base, math.ceil(human_count * 7 / #map_cfg.zones_enabled))
     end
     return quota
 end
@@ -57,10 +59,18 @@ end
 function AirdropAndCrates.spawn_map_crates()
     interactables = {}
     local neutral = y3.player.get_by_id(1)
-    local quota = AirdropAndCrates.crate_quota(State.current_map_cfg, State.human_count)
-    for i, a in ipairs(City.pick_crates(Seeds.loot_stream('anchors'), quota)) do
+    local quota = AirdropAndCrates.crate_quota(State.current_map_cfg, State.human_count, State.rogue_enabled)
+    local anchors = City.pick_crates(Seeds.loot_stream('anchors'), quota)
+    if State.rogue_enabled then
+        local rules = State.current_map_cfg.rogue_raid
+        if rules == nil then rules = RogueConfig.for_map(State.current_map_id,City.baked and City.baked.plan) end
+        anchors = RogueRaid.start(rules, anchors, function(key, point, fields)
+            return place('rogue', key, neutral, point, fields)
+        end, remove)
+    end
+    for i, a in ipairs(anchors) do
         place('crate', 'loot_crate', neutral, y3.point.create(a.x, a.y, 0), {
-            zone_id = a.zone, theme = a.theme, hidden = a.hidden, rng = Seeds.loot_stream('crate#' .. i),
+            zone_id = a.zone, loot_zone = a.loot_zone, cache_tier = a.cache_tier, theme = a.theme, hidden = a.hidden, rng = Seeds.loot_stream('crate#' .. i),
         })
     end
 end
@@ -108,7 +118,7 @@ function AirdropAndCrates.drop_ally_relic_bag(dead, point)
         if gun and not gun.loan and not gun.insured and gun.weapon_id ~= 'glock19' then
             items[#items + 1] = {
                 kind = 'weapon', id = gun.weapon_id, value = Weapons.get(gun.weapon_id).value,
-                owner_pid = dead.player_id, attachments = gun.attachments,
+                owner_pid = dead.player_id, attachments = gun.attachments, unique_id = gun.unique_id,
             }
         end
     end
@@ -125,7 +135,7 @@ end
 -- ============================================================================
 
 ---@type table<string, fun(pdata: table, obj: table, search_fn: function)>
-local INTERACT = {}
+local INTERACT = { rogue = RogueRaid.interact }
 
 function INTERACT.relic(pdata, obj)
     local picked, remaining = 0, {}
@@ -176,10 +186,21 @@ function AirdropAndCrates.nearby_label(here)
     for _,obj in ipairs(interactables) do
         if not obj.gone then
             local d = here:get_distance_with(obj.point)
-            if d <= dist then label, dist = labels[obj.kind], d end
+            if d <= dist then label, dist = obj.label or labels[obj.kind], d end
         end
     end
     return label
+end
+
+function AirdropAndCrates.nearest_point(here, max_dist)
+    local best, best_d = nil, max_dist or Balance.interact_radius
+    for _, obj in ipairs(interactables) do
+        if not obj.gone and obj.point then
+            local d = here:get_distance_with(obj.point)
+            if d <= best_d then best, best_d = obj.point, d end
+        end
+    end
+    return best, best_d
 end
 
 ---与最近的物资交互（F 键）

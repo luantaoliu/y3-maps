@@ -242,7 +242,6 @@ ArmorAndThrowables.CAMP_SHOP = {
             rarity         = 'epic',
             price          = 2800,
             unlock_map     = 1,
-            hold_time_mult = 0.92,  -- 直升机加速进场，守点总时长缩短 8%
             desc           = '本局拉响撤离信号后，救援直升机到场时间缩短 8%，全队生效且不叠加。',
         },
         emergency_turret_drop = {

@@ -130,9 +130,10 @@ local function reward()
         if not pdata.downed then
             local kind = Weapons.get(pdata.weapons[pdata.active_slot].weapon_id).ammo_type
             InventorySystem.add_ammo(pdata, kind, math.floor(InventorySystem.ammo_cap(pdata, kind) * Flow.spoils.ammo))
-            pdata.cash_earned = pdata.cash_earned + Flow.spoils.cash
+            State.award_cash(pdata, Flow.spoils.cash)
         end
     end
+    if not State.uses_cash() then return HudBridge.broadcast('守住了！已补充弹药。') end
     HudBridge.broadcast(string.format('|cFF4ADE80守住了！翻出一批弹药，每人 +$%d。趁安静赶紧走。|r', Flow.spoils.cash))
 end
 

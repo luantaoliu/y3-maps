@@ -1,5 +1,5 @@
 --[[
-    枪械 3 槽战术配件改装 & 统一 8 大特勤角色与 [C] 主动战术技能系统（v1.4）
+    枪械战术配件改装 & 统一 8 大特勤角色与 [C] 主动战术技能系统（v1.4）
     ================================================================
     1. 统一角色数据源：全部以 configs/meta_unlocks.lua 的 8 位特勤为唯一权威。
     2. 开局自动发放角色专属初始支援物资（每局仅一次，防切职业刷道具）。
@@ -8,6 +8,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Equipment = require(ROOT .. 'scripts.core.rogue_equipment')
 local Rarity             = require(ROOT .. 'configs.rarity')
 local Weapons            = require(ROOT .. 'configs.weapons')
 local Fortifications     = require(ROOT .. 'configs.fortifications')
@@ -82,7 +83,7 @@ function AttachmentAndClass.select_class(pdata, class_id)
     return true
 end
 
----把一件配件安装到玩家当前手持枪械的对应槽位（muzzle / magazine / optic）
+---把一件配件安装到玩家当前手持枪械的对应槽位（muzzle / magazine / optic / core）
 ---若该槽位已有旧配件，返回旧配件 ID 供调用方退回背包
 ---@param pdata table
 ---@param attach_id string
@@ -108,10 +109,21 @@ function AttachmentAndClass.attach_to_active_gun(pdata, attach_id)
 
     slot.attachments = slot.attachments or {}
     local old_id = slot.attachments[acfg.slot]
+    if pdata.rogue then
+        if old_id == acfg.id then
+            HudBridge.notify(pdata.player, '已经安装相同配件。')
+            return false
+        end
+        if not old_id and Equipment.count(slot) >= Equipment.limit(slot) then
+            HudBridge.notify(pdata.player, '配件槽已满，请拆下配件或换用更高品质的枪。')
+            return false
+        end
+        if old_id and TacticalDepth.get_attachment(old_id).mag_mult then Equipment.clamp_mag(pdata, slot) end
+    end
     slot.attachments[acfg.slot] = acfg.id
 
     -- 若装上扩容弹鼓，按新弹匣上限补齐增容弹量
-    if acfg.mag_mult then
+    if acfg.mag_mult and not pdata.rogue then
         local new_mag = math.floor(wcfg.mag_size * acfg.mag_mult + 0.5)
         slot.mag = math.min(new_mag, slot.mag + math.floor(wcfg.mag_size * 0.45))
     end
@@ -349,12 +361,13 @@ function AttachmentAndClass.calc_effective_gun(pdata, slot, wcfg)
         ignore_darkness = false,
     }
 
-    -- 1. 叠加 3 槽战术配件
+    -- 1. 叠加战术配件
     local atts = slot and slot.attachments
     if atts then
         for _, att_id in y3.util.sortPairs(atts) do
             local a = TacticalDepth.get_attachment(att_id)
             if a then
+                if a.rpm_mult then eff.rpm = eff.rpm * a.rpm_mult end
                 if a.dmg_mult then eff.damage = eff.damage * a.dmg_mult end
                 if a.mag_mult then eff.mag_size = math.floor(eff.mag_size * a.mag_mult + 0.5) end
                 if a.reload_mult then eff.reload_time = eff.reload_time * a.reload_mult end
@@ -392,6 +405,7 @@ function AttachmentAndClass.calc_effective_gun(pdata, slot, wcfg)
 
     -- 3. 突击尖兵 [C] 肾上腺素突袭实时加成
     local now = y3.game.current_game_run_time()
+    if pdata and pdata.rogue and slot then Equipment.apply(pdata, slot, eff, now) end
     if pdata and pdata.skill_buff_id == 'adrenaline_rush' and now < (pdata.skill_buff_until or 0) then
         eff.rpm = eff.rpm * 1.20
         eff.reload_time = eff.reload_time * 0.70

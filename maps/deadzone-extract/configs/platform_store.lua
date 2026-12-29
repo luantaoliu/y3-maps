@@ -17,6 +17,8 @@ local ComfortModules = require(ROOT .. 'configs.comfort_modules')
 local PlatformStoreCfg = {}
 
 PlatformStoreCfg.SKUS = {
+    field_pack={id='field_pack',name='战地大背包',kind='permanent',store_key=0,accessory_slots=1,bag_slots=4,
+        desc='肉鸽撤离模式出发时获得额外 1 个饰品槽和 4 格背包。'},
     -- 1. 破冰首充包（永久型：最高转化率）
     starter_pack = {
         id             = 'starter_pack',
@@ -191,6 +193,7 @@ PlatformStoreCfg.BATTLEPASS_TIERS = {
 }
 
 PlatformStoreCfg.SKU_ORDER = {
+    'field_pack',
     'starter_pack', 'monthly_pass', 'season_battlepass',
     'safe_box_plus2', 'stash_plus60', 'auto_utility', 'squad_logistics',
     'char_scout', 'char_demoman', 'char_vanguard', 'char_turret_master',
@@ -205,6 +208,10 @@ for _, id in ipairs(ComfortModules.ORDER) do
         module = true, desc = m.desc,
     }
     table.insert(PlatformStoreCfg.SKU_ORDER, id)
+end
+
+function PlatformStoreCfg.price(cfg)
+    return cfg.price_rmb and '¥'..cfg.price_rmb or '未定价'
 end
 
 function PlatformStoreCfg.get(sku_id)

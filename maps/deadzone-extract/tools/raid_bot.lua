@@ -29,9 +29,9 @@ function Bot.install_nav(M, City)
         end
         local i = iy * w + ix
         local v = solid[i]
-        if v == nil or v.t < M.clock - 20 then
+        if v == nil or v.kind ~= layout.cells[i+1] or v.t < M.clock - 20 then
             local x, y = center(ix, iy)
-            v = { t = M.clock, blocked = City.is_blocked(x, y) }
+            v = { t = M.clock, kind = layout.cells[i+1], blocked = City.is_blocked(x, y) }
             solid[i] = v
         end
         return not v.blocked
@@ -89,13 +89,17 @@ function Bot.install_nav(M, City)
             end
         end
         if not bx then
-            return goal
+            -- 安全屋刚关门时旧距离表仍指向门内。原地等下一步重新寻路。
+            fields[gy*w+gx]=nil
+            return from
         end
         return M.point(center(bx, by))
     end
 end
 
 local Weapons = require('configs.weapons')
+local Gear = require('configs.rogue_gear')
+local Economy = require('scripts.core.economy')
 
 local function nearest_threat(State, p)
     local best, count = nil, 0
@@ -111,17 +115,21 @@ local function nearest_threat(State, p)
     return best, count
 end
 
-local RANK = { common = 1, uncommon = 2, rare = 3, epic = 4, legendary = 5 }
+local RANK = { common = 1, uncommon = 2, rare = 3, epic = 4, legendary = 5, red = 6 }
 
 ---背包里有更好的枪就换上；手里的枪没子弹时，有子弹的都算更好
 function Bot.upgrade_gun(M, p)
     local slot = p.weapons[p.active_slot]
     local cur = Weapons.get(slot.weapon_id)
-    local dry = slot.unlimited or slot.mag + p.ammo[cur.ammo_type] == 0
+    local dry = slot.unlimited or slot.mag + (p.ammo[cur.ammo_type] or 0) == 0
     for i, item in ipairs(p.bag) do
         if item.kind == 'weapon' then
             local w = Weapons.get(item.id)
-            if (dry or RANK[w.rarity] > RANK[cur.rarity]) and p.ammo[w.ammo_type] >= w.mag_size then
+            local new,old=Gear.unique(item.unique_id) or w,Gear.unique(slot.unique_id) or cur
+            local rounds=(p.ammo[w.ammo_type] or 0)
+            local loaded=item.slot and item.slot.mag or w.mag_size
+            if (dry or RANK[new.rarity] > RANK[old.rarity]) and
+                (rounds >= w.mag_size or p.rogue and loaded>0) then
                 M.chat('-equip ' .. i, p.player_id)
                 return
             end
@@ -144,7 +152,7 @@ function Bot.make_room(M, p)
         if item.kind == 'valuable' and (not rich or item.value > p.bag[rich].value) then
             rich = i
         end
-        if item.kind ~= 'fort' and item.kind ~= 'consumable' and (not poor or item.value < p.bag[poor].value) then
+        if item.kind ~= 'fort' and item.kind ~= 'consumable' and (not poor or (item.value or 0) < (p.bag[poor].value or 0)) then
             poor = i
         end
     end
@@ -168,9 +176,16 @@ function Bot.new(M, opts)
     M.forts = function()
         return State.fortifications
     end
-    local claimed = {}
+    local claimed = {turn=0}
     local Safehouse = require('scripts.core.safehouse')
 
+    local event
+    if opts.event_at then
+        for _,site in ipairs(State.rogue_raid.sites) do
+            if site.cfg.public and site.cfg.kind=='hold' then event=site break end
+        end
+        assert(event,'没有公开守点事件')
+    end
     local function pick_goal(p, sec)
         local ext = State.extraction
         if ext.active then
@@ -201,24 +216,30 @@ function Bot.new(M, opts)
             claimed.resting = nil
         end
         if sec >= opts.extract_after then
-            if State.power_switches_on < State.power_switches_req then
+            if not State.rogue_raid and State.power_switches_on < State.power_switches_req then
                 return Mechanics.pending_switches()[1].point, 'use'
             end
-            if not State.power_unlocked then
+            if not State.rogue_raid and not State.power_unlocked then
                 local boss = Bot.find_boss(State)
                 return boss and boss.unit.pt or City.landmark_point('extract_helipad'), 'fight'
             end
             local id = opts.extraction_id or State.current_map_cfg.extraction_ids[1]
             return City.landmark_point(Zones[id].point_key), 'call'
         end
+        if event and sec>=opts.event_at then
+            if not event.done then return event.point,event.active and 'hold' or 'use' end
+            if not event.reward.gone then return event.reward.point,'use' end
+        end
         -- 队伍共用一个目标箱，集体推进
         local crate = claimed.crate
         if not crate or crate.gone or claimed.skip[crate] then
+            if crate and crate.gone then claimed.turn=claimed.turn+1 end
             local best
             crate = nil
             claimed.skip = claimed.skip or {}
             for _, o in ipairs(Crates.list()) do
-                if not o.gone and not claimed.skip[o] and not o.hidden then
+                if not o.gone and not claimed.skip[o] and not o.hidden
+                    and (o.kind~='rogue' or o.chest and not o.chest.lock_id) then
                     -- 先搜低风险区，越危险的片区排得越靠后
                     local d = o.point:get_distance_with(p.hero.pt) + ZONE_COST[o.zone_id or 'red']
                     if not best or d < best then
@@ -229,6 +250,14 @@ function Bot.new(M, opts)
             claimed.crate, claimed.since = crate, sec
         elseif sec - claimed.since > 60 then
             claimed.skip[crate] = true
+        end
+        -- 共享箱轮流开，避免每次都是同一名队员先按 F。
+        if p.rogue and crate and sec-claimed.since<4 then
+            local team=State.get_active_players()
+            local first=team[1+claimed.turn%#team]
+            if first~=p and not first.downed and first.hero.pt:get_distance_with(crate.point)<350 then
+                return crate.point,'stay'
+            end
         end
         return crate and crate.point, 'use'
     end
@@ -253,10 +282,26 @@ function Bot.new(M, opts)
                     end
                     local gun = p.weapons[p.active_slot]
                     local other = p.weapons[3 - p.active_slot]
-                    if gun.mag == 0 and p.ammo[Weapons.get(gun.weapon_id).ammo_type] == 0 and other then
-                        M.key('Q', id)
+                    if gun.mag == 0 and (p.ammo[Weapons.get(gun.weapon_id).ammo_type] or 0) == 0 and other then
+                        if other.mag>0 or (p.ammo[Weapons.get(other.weapon_id).ammo_type] or 0)>0 then
+                            M.key('Q', id)
+                        else
+                            M.key('R', id)
+                        end
                     end
                     if crowd == 0 then
+                        if p.rogue then
+                            for i,item in ipairs(p.bag) do
+                                if item.kind=='accessory' and #p.rogue.accessories<p.rogue.capacity then
+                                    M.chat('-wear '..i,id)
+                                    break
+                                elseif item.kind=='armor' and (not p.armor or p.armor.durability<=0 or
+                                    RANK[Economy.rarity(item)]>RANK[Economy.rarity({kind='armor',id=p.armor.id})]) then
+                                    M.chat('-wear_armor '..i,id)
+                                    break
+                                end
+                            end
+                        end
                         Bot.upgrade_gun(M, p)
                         if gun.mag < Weapons.get(gun.weapon_id).mag_size * 0.6 then
                             M.key('R', id)

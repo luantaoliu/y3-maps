@@ -105,6 +105,11 @@ def check_structure(src, errors):
 def check_requires(src, errors):
     roots = (BASE, REPO_ROOT, REPO_ROOT / "shared" / "scripts")
     for name in re.findall(r"require\s*\(?\s*(?:ROOT\s*\.\.\s*)?'([\w.]+)'", src.code):
+        # 编辑器入口按安装后的命名空间加载，仍校验对应源码是否存在。
+        if "assets" in src.path.parts:
+            if name == "y3" and (LUALIB / "init.lua").is_file():
+                continue
+            name = name.removeprefix("deadzone.")
         target = name.replace(".", "/") + ".lua"
         if not name.endswith(".") and not any((root / target).exists() for root in roots):
             errors.append(f"[REQUIRE] {src.rel}: 找不到模块 {name}")
@@ -210,7 +215,8 @@ def check_unread_fields(sources, errors):
     ids = next(s.code for s in tables if s.path.name == "editor_ids.lua")
     known |= set(re.findall(r"([a-z_][a-z0-9_]*)\s*=", ids))
     for src in tables:
-        code = src.code
+        # 数值 for 的初值不是配置字段，保留换行用于定位。
+        code = re.sub(r"\bfor[ \t]+[a-z_]\w*[ \t]*=", "for ", src.code)
         for name, line in {m[1]: code.count("\n", 0, m.start()) + 1 for m in re.finditer(
                 r"(?<![\w.])([a-z_][a-z0-9_]*)\s*=\s*(?:-?[\d.]+|true|false|'[^'\n]*')\s*[,}]", code)}.items():
             if name not in known and name not in DESCRIPTIVE_FIELDS:

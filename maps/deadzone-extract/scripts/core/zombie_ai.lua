@@ -27,6 +27,19 @@ local InventorySystem  = require(ROOT .. 'scripts.core.inventory_system')
 
 local ZombieAI = {}
 
+local function squad_scaling(wave)
+    local raid=State.rogue_raid
+    if raid and raid.rules.squad_scaling then
+        -- 只缩减尚未生成的队列。倒地可救的玩家仍在队中，已刷出的敌人和头目血量不变。
+        local size=State.human_count
+        if wave and raid.rules.scale_by_survivors then
+            size=math.max(1,#State.get_active_players())
+        end
+        return raid.rules.squad_scaling[size]
+    end
+    return Zombies.get_scaling(State.human_count)
+end
+
 -- ============================================================================
 -- 生成
 -- ============================================================================
@@ -76,7 +89,7 @@ function ZombieAI.spawn_one(zombie_type, point, attack_target_point)
         return nil
     end
 
-    local scaling = Zombies.get_scaling(State.human_count)
+    local scaling = squad_scaling()
     local diff = State.difficulty_cfg
     local is_night = State.phase == 'night'
     local elite = zcfg.is_special or zcfg.is_boss
@@ -104,7 +117,12 @@ end
 ---@param counts table<string, integer>
 ---@return string[]
 function ZombieAI.expand_counts(counts)
-    local scaling = Zombies.get_scaling(State.human_count)
+    local scaling = squad_scaling(true)
+    local ramp=State.rogue_raid and State.rogue_raid.rules.exploration_ramp
+    local pressure=1
+    if ramp and not State.extraction.active and State.elapsed_sec<ramp.seconds then
+        pressure=ramp.initial+(1-ramp.initial)*State.elapsed_sec/ramp.seconds
+    end
     local queue = {}
     for ztype, base_n in y3.util.sortPairs(counts) do
         local zcfg = Zombies.LIST[ztype]
@@ -115,7 +133,7 @@ function ZombieAI.expand_counts(counts)
                 local boost = ModesAndPerks.MUTATORS[id].count_mult
                 mult = mult * (boost and boost[ztype] or 1)
             end
-            n = math.max(1, math.floor(base_n * mult + 0.5))
+            n = math.max(1, math.floor(base_n * mult * pressure + 0.5))
         end
         for _ = 1, n do
             queue[#queue + 1] = ztype
@@ -129,7 +147,9 @@ end
 ---@param spawn_angles number[] 刷怪方向角度池
 ---@param counts table<string, integer>
 ---@param spawn_dist number?
-function ZombieAI.spawn_horde_staggered(center, spawn_angles, counts, spawn_dist)
+---@param on_spawn function? 每次生成尝试后回调，参数为单位或 nil
+---@return integer 本波计划生成数量
+function ZombieAI.spawn_horde_staggered(center, spawn_angles, counts, spawn_dist, on_spawn)
     local dist = spawn_dist or GameBalance.ZOMBIE_DIRECTOR.horde_spawn_dist
     local queue = ZombieAI.expand_counts(counts)
     State.pending_hordes = (State.pending_hordes or 0) + 1
@@ -146,11 +166,13 @@ function ZombieAI.spawn_horde_staggered(center, spawn_angles, counts, spawn_dist
             end
             local ang = math.rad(spawn_angles[math.random(1, #spawn_angles)] + math.random(-22, 22))
             local r = dist + math.random(-150, 220)
-            ZombieAI.spawn_one(queue[idx], y3.point.create(
+            local unit = ZombieAI.spawn_one(queue[idx], y3.point.create(
                 center:get_x() + math.cos(ang) * r, center:get_y() + math.sin(ang) * r, 0), center)
+            if on_spawn then on_spawn(unit) end
             idx = idx + 1
         end
     end)
+    return #queue
 end
 
 ---从看不见的巷子、院子里冒出来，直扑目标。
@@ -467,7 +489,7 @@ end
 
 ---【重装暴君】词缀：击杀暴君必掉极品
 local function grant_tyrant_bounty(kpdata)
-    if math.random() < 0.35 then
+    if State.uses_cash() and math.random() < 0.35 then
         local rcfg = LootAndContracts.VALUABLES.gold_bar_case
         InventorySystem.add_item(kpdata, { kind = 'valuable', id = 'gold_bar_case', value = rcfg.value })
         HudBridge.play_sfx_2d('loot_red_drop', nil)
@@ -511,14 +533,14 @@ local function on_zombie_death(zdata, death_pt, killer)
 
     if kpdata then
         kpdata.kills = kpdata.kills + 1
-        kpdata.cash_earned = kpdata.cash_earned + (zdata.cfg.cash_reward or 10)
+        State.award_cash(kpdata, zdata.cfg.cash_reward or 10)
         if zdata.cfg.is_special or zdata.cfg.is_boss then
             kpdata.special_kills = kpdata.special_kills + 1
             HudBridge.play_sfx_2d('kill_special', kpdata.player)
         end
     end
     if zdata.cfg.is_boss then
-        if not State.power_unlocked then
+        if not zdata.event_enemy and not State.power_unlocked then
             State.power_unlocked = true
             HudBridge.broadcast('|cFF4ADE80【暴君已击杀】主电源密钥到手，停机坪呼救权限已解锁！|r')
         end

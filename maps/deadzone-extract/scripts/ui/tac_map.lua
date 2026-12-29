@@ -7,6 +7,8 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Plan = require(ROOT .. 'scripts.core.evacuation_plan')
+local Crates = require(ROOT .. 'scripts.core.airdrop_and_crates')
 local CityBlocks    = require(ROOT .. 'configs.city_blocks')
 local MapZones      = require(ROOT .. 'configs.map_zones')
 local ExpeditionCfg = require(ROOT .. 'configs.expedition')
@@ -141,7 +143,7 @@ local function places(p)
     if State.game_mode_id ~= 'endless_hold' then
         for _, id in ipairs(State.current_map_cfg.extraction_ids) do
             local e = MapZones.EXTRACTION_POINTS[id]
-            add('ui_extract', (e.name:gsub('撤离点 · ', ' '):gsub('（.-）', '')), City.landmark_point(e.point_key), string.format('×%.2f  需 %d 秒', e.reward_mult, e.prep_seconds + e.hold_seconds), Style.GOOD)
+            add('ui_extract', (e.name:gsub('撤离点 · ', ' '):gsub('（.-）', '')), City.landmark_point(e.point_key), Plan.description(e), Style.GOOD)
         end
         if State.power_switches_on < State.power_switches_req then
             for _, sw in ipairs(MapMechanics.pending_switches()) do
@@ -152,6 +154,19 @@ local function places(p)
             add('ui_skull', '守门暴君', City.landmark_point('extract_helipad'), '击杀后解锁停机坪', Style.BAD)
         end
         add('ui_star', '通讯支点', City.landmark_point('comms_hub'), '接入可呼叫空援', Style.GOLD)
+        if State.rogue_raid then
+            for _, obj in ipairs(Crates.list()) do
+                if obj.visible and not obj.gone then
+                    add('ui_star', obj.label, obj.point, '前往现场按 F 交互', Style.GOLD)
+                end
+            end
+            for _, site in ipairs(State.rogue_raid.sites) do
+                local target = site.destination
+                if target and target.visible then
+                    add('ui_safehouse', target.label, target.point, '保护幸存者抵达', Style.GOOD)
+                end
+            end
+        end
         for _, site in ipairs(Expedition.known_sites(p)) do
             if not site.done then
                 add('ui_medal', site.cfg.name, site.point, site.open and '已开放' or HudBridge.format_time(site.at) .. ' 开放', 'FF9F5A')

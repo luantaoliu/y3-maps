@@ -6,6 +6,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
 local EditorIDs          = require(ROOT .. 'configs.resolved_ids')
 local Rarity             = require(ROOT .. 'configs.rarity')
 local Weapons            = require(ROOT .. 'configs.weapons')
@@ -156,7 +157,8 @@ function HudBridge.refresh_player_hud(pdata)
     if slot_data then
         local wcfg = Weapons.get(slot_data.weapon_id)
         if wcfg then
-            local gun_str = (pdata.hold_fire and '[停火]' or '') .. (pdata.sneaking and '[潜行]' or '') .. Rarity.format(wcfg.rarity, wcfg.cn_name)
+            local unique = RogueGear.unique(slot_data.unique_id)
+            local gun_str = (pdata.hold_fire and '[停火]' or '') .. (pdata.sneaking and '[潜行]' or '') .. Rarity.format(unique and unique.rarity or wcfg.rarity, unique and unique.name or wcfg.cn_name)
             local reserve = slot_data.unlimited and '不限' or tostring(pdata.ammo[wcfg.ammo_type] or 0)
             local ammo_str = pdata.reloading
                 and '换弹中...'
@@ -208,11 +210,15 @@ function HudBridge.refresh_player_hud(pdata)
     else
         try_set_ui_text(player, EditorIDs.ui.txt_armor_info, '无护甲')
     end
-    local total_val, safe_val = calc_hud_values(pdata)
-    try_set_ui_text(player, EditorIDs.ui.txt_bag_value, string.format(
-        '估值 $%d（保底 $%d）| 包 %d/%d',
-        total_val, safe_val, #(pdata.bag or {}), pdata.bag_limit or 8
-    ))
+    if pdata.rogue then
+        try_set_ui_text(player, EditorIDs.ui.txt_bag_value, string.format('背包 %d/%d', #pdata.bag, pdata.bag_limit))
+    else
+        local total_val, safe_val = calc_hud_values(pdata)
+        try_set_ui_text(player, EditorIDs.ui.txt_bag_value, string.format(
+            '估值 $%d（保底 $%d）| 包 %d/%d',
+            total_val, safe_val, #(pdata.bag or {}), pdata.bag_limit or 8
+        ))
+    end
 
     -- 6. 当前投掷物与角色主动技 [C]
     local sel_throw = pdata.selected_throwable or 'frag_grenade'

@@ -34,9 +34,11 @@ function MapMechanics.setup_for_current_map()
     power_switches = {}
     local rules = State.current_map_cfg.rules
     State.power_switches_on  = 0
-    State.power_switches_req = rules.power_switches_req
+    local immediate = State.rogue_enabled and State.game_mode_id ~= 'endless_hold'
+    State.power_switches_req = immediate and 0 or rules.power_switches_req
+    if immediate then State.power_unlocked = true end
 
-    if rules.power_switches_req > 0 then
+    if State.power_switches_req > 0 then
         for idx, key in ipairs(SWITCH_KEYS) do
             local point = City.landmark_point(key)
             power_switches[idx] = {

@@ -10,6 +10,8 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Economy = require(ROOT .. 'scripts.core.economy')
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
 local GameBalance        = require(ROOT .. 'configs.game_balance')
 local Rarity             = require(ROOT .. 'configs.rarity')
 local Weapons            = require(ROOT .. 'configs.weapons')
@@ -36,6 +38,8 @@ end
 ---@param item table
 ---@return string display_name, string rarity_id
 function InventorySystem.describe_item(item)
+    local special = RogueGear.unique(item.unique_id) or RogueGear.accessories[item.id] or RogueGear.triggers[item.id]
+    if special then return Rarity.format(special.rarity, special.name), special.rarity end
     if item.kind == 'cargo' then return Cargo[item.id].name .. ' · ' .. Cargo[item.id].hint, 'red_loot' end
     if item.kind == 'weapon' then
         local w = Weapons.get(item.id)
@@ -96,7 +100,7 @@ function InventorySystem.add_item(pdata, item)
     item.owner_pid = item.owner_pid or pdata.player_id
 
     -- 大红物资若安全箱有空位，自动优先保护进安全箱
-    if item.kind == 'valuable' then
+    if not pdata.rogue and item.kind == 'valuable' then
         local vcfg = LootAndContracts.VALUABLES[item.id]
         if item.owner_pid == pdata.player_id and vcfg and vcfg.rarity == 'red_loot' and #pdata.safe_box < pdata.safe_limit then
             pdata.safe_box[#pdata.safe_box + 1] = item
@@ -119,6 +123,10 @@ end
 ---@param bag_index integer
 ---@return boolean
 function InventorySystem.move_to_safe_box(pdata, bag_index)
+    if pdata.rogue then
+        HudBridge.notify(pdata.player, '肉鸽模式没有安全箱，成功撤离才能点亮图鉴。')
+        return false
+    end
     local item = pdata.bag[bag_index]
     if not item then
         return false
@@ -264,11 +272,12 @@ end
 ---@param pdata table
 ---@param id string? 指定用绷带还是急救箱，不填先用急救箱
 ---@return boolean
-function InventorySystem.use_medical(pdata, id)
+function InventorySystem.use_medical(pdata, id, selected)
     if not State.ready(pdata) or Channel.is_busy(pdata) then
         return false
     end
-    local index = InventorySystem.find_consumable(pdata, id or 'medkit') or InventorySystem.find_consumable(pdata, 'bandage')
+    local index = InventorySystem.find_consumable(pdata, id or 'medkit', selected)
+    if not index and not selected then index = InventorySystem.find_consumable(pdata, 'bandage') end
     if not index then
         HudBridge.notify(pdata.player, '背包里没有绷带或急救箱！')
         return false
@@ -277,6 +286,8 @@ function InventorySystem.use_medical(pdata, id)
     local cfg = LootAndContracts.CONSUMABLES[item.id]
     local seconds = cfg.use_time * Tuning.final(pdata, 'interact')
     local amount = math.floor(cfg.heal * ((pdata.class_cfg and pdata.class_cfg.heal_mult) or 1.0))
+    amount=math.floor(amount*(RogueGear.passive(pdata,'heal') or 1))
+    seconds=seconds*(RogueGear.passive(pdata,'heal_time') or 1)
     HudBridge.notify(pdata.player, string.format('正在使用 %s（%.1f 秒）...', cfg.name, seconds))
     Channel.start(pdata, 'heal', seconds, function(completed)
         local pos = InventorySystem.index_of(pdata, item)
@@ -293,9 +304,9 @@ end
 
 ---背包里第一件自己的指定消耗品
 ---@return integer? index
-function InventorySystem.find_consumable(pdata, id)
+function InventorySystem.find_consumable(pdata, id, selected)
     for i, item in ipairs(pdata.bag) do
-        if item.owner_pid == pdata.player_id and item.kind == 'consumable' and item.id == id then
+        if item.owner_pid == pdata.player_id and item.kind == 'consumable' and item.id == id and (not selected or selected == item) then
             return i
         end
     end
@@ -317,9 +328,10 @@ end
 ---@param pdata table
 ---@param fort_id string? 不传则自动取背包里第一件工事
 ---@return table? fort_cfg, table? item
-function InventorySystem.find_fort(pdata, fort_id)
+function InventorySystem.find_fort(pdata, fort_id, selected)
     for _, item in ipairs(pdata.bag) do
-        if item.owner_pid == pdata.player_id and item.kind == 'fort' and (not fort_id or item.id == fort_id) then
+        if item.owner_pid == pdata.player_id and item.kind == 'fort' and (not fort_id or item.id == fort_id)
+            and (not selected or selected == item) then
             local cfg = Fortifications.get(item.id)
             return cfg, item
         end
@@ -356,6 +368,14 @@ end
 ---打印背包与安全箱摘要（测试指令 -bag）
 ---@param pdata table
 function InventorySystem.print_summary(pdata)
+    if pdata.rogue then
+        HudBridge.notify(pdata.player, string.format('背包 %d/%d', #pdata.bag, pdata.bag_limit))
+        for i, item in ipairs(pdata.bag) do
+            local score = Economy.eligible(pdata, item) and '  交换值 ' .. Economy.calc_value(item) or ''
+            HudBridge.notify(pdata.player, '[包' .. i .. '] ' .. InventorySystem.describe_item(item) .. score)
+        end
+        return
+    end
     local total, safe = InventorySystem.calc_total_value(pdata)
     HudBridge.notify(pdata.player, string.format(
         '=== 资产概览：总估值 $%d（安全箱保底 $%d）| 背包 %d/%d | 安全箱 %d/%d ===',

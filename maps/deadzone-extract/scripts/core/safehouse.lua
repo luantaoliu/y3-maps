@@ -225,8 +225,12 @@ local function reach(house)
         return
     end
     State.flow_stats.safehouses = State.flow_stats.safehouses + 1
+    if not State.uses_cash() then
+        HudBridge.broadcast('抵达' .. house.name .. '，按 F 领补给，再按 F 关门休整。')
+        return
+    end
     for _, ally in ipairs(State.get_active_players()) do
-        ally.cash_earned = ally.cash_earned + Flow.bounty
+        State.award_cash(ally, Flow.bounty)
     end
     HudBridge.broadcast(string.format('|cFF4ADE80【抵达%s】全队每人 +$%d。按 F 领补给，再按 F 关门休整。|r', house.name, Flow.bounty))
 end

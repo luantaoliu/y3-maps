@@ -8,6 +8,10 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
+local Growth = require(ROOT .. 'scripts.meta.rogue_growth')
+local GrowthRules = require(ROOT .. 'configs.rogue_growth')
+local GrowthPage = require(ROOT .. 'scripts.ui.rogue_camp')
 local EditorIDs     = require(ROOT .. 'configs.resolved_ids')
 local MapsRoster    = require(ROOT .. 'configs.maps_roster')
 local ModesAndPerks = require(ROOT .. 'configs.modes_and_perks')
@@ -28,10 +32,10 @@ LobbyUI.on_select_map   = nil
 LobbyUI.on_select_mode  = nil
 
 local ZONE_ART = { 'zone1', 'zone2', 'zone3' }  -- 三个战区的大图
-local TABS = { 'deploy', 'chars', 'talents', 'stash', 'base', 'shop', 'tasks', 'mall' }
-local TAB_LABELS = { deploy = '出征', chars = '干员', talents = '天赋', stash = '仓库', base = '基地', shop = '军需', tasks = '任务', mall = '商城' }
-local MODES = { 'standard', 'blitz', 'endless_hold' }
-local MODE_LABELS = { standard = '标准搜打撤', blitz = '快速撤离', endless_hold = '无尽防守' }
+local TABS = { 'deploy', 'chars', 'tasks', 'mall' }
+local TAB_LABELS = { deploy = '出征', chars = '成长', tasks = '任务', mall = '商城' }
+local MODES = { 'standard', 'blitz' }
+local MODE_LABELS = { standard = '标准搜打撤', blitz = '快速撤离' }
 local TONES = { good = Style.GOOD, warn = Style.WARN, dim = Style.DIM, gold = 'FFD36B', bad = Style.BAD }
 -- 与 configs/city_skeletons.lua 的编号对应
 local BLOCK_NAMES = { lilong = '里弄老街', harbor = '海港坡城', arcade = '骑楼老城', hillside = '山城梯坎', terrace = '洋楼街区',
@@ -241,9 +245,14 @@ local function show(node, on)
     node:set_visible(on)
 end
 
+local function current_page(screen)
+    if not State.uses_cash() and (screen.tab=='chars' or screen.tab=='talents') then return GrowthPage end
+    return PAGES[screen.tab]
+end
+
 local function current_group(screen)
-    local groups = PAGES[screen.tab].groups
-    return groups[screen.group[screen.tab] or 1].id
+    local groups = current_page(screen).groups
+    return (groups[screen.group[screen.tab] or 1] or groups[1]).id
 end
 
 local function refresh_frame(p, screen, view)
@@ -260,7 +269,8 @@ local function refresh_frame(p, screen, view)
     end
     view.level.set(string.format('Lv.%d  %s   %s', level, title, goal and prof.map_exp .. '/' .. goal or '满级'))
     view.exp.set(goal and (prof.map_exp - floor) / (goal - floor) or 1)
-    view.cash.set(Style.money(prof.cash))
+    view.cash.set(State.uses_cash() and Style.money(prof.cash) or GrowthPage.note(p))
+    view.tabs.chars.label.set(State.uses_cash() and TAB_LABELS.chars or '成长')
 
     local ready, total, waiting = 0, 0, {}
     for id, member in y3.util.sortPairs(State.players) do
@@ -330,6 +340,10 @@ local function refresh_deploy(p, view)
     view.chips[2].set(#cfg.extraction_ids .. ' 个\n撤离点')
     view.chips[3].set(Style.wrap(MECHANIC[cfg.id], 98, 14))
     view.chips[4].set(prof.first_clears[tostring(cfg.id)] and '物资倍率\n×' .. string.format('%.2f', diff.loot_mult) or '首通奖励\n' .. Style.money(diff.first_clear_cash))
+    if not State.uses_cash() then
+        view.chips[3].set('开局可撤')
+        view.chips[4].set('积分倍率\n×'..GrowthRules.difficulty[cfg.id])
+    end
     for i, slot in ipairs(view.blocks) do
         local key = cfg.skeletons[i]
         if key then
@@ -357,15 +371,26 @@ local function refresh_deploy(p, view)
         end
         by_key[key].n = by_key[key].n + n
     end
-    for slot = 1, 2 do
-        if p.weapons[slot] then put('weapon', p.weapons[slot].weapon_id, 1) end
+    if not State.uses_cash() then
+        local r=Growth.view(p)
+        local gun=GrowthRules.starters[r.starter]
+        local bag,extra=Growth.pack(p)
+        put('weapon',gun.id,1)
+        put('armor',GrowthRules.armor,1)
+        for _,item in ipairs(GrowthRules.supplies) do put(item.kind,item.id,1) end
+        view.kit_note.set(string.format('%s  ·  %s    背包 %d 格    饰品 %d 格',
+            GrowthRules.roles[r.role].name,gun.name,bag,RogueGear.accessory_slots+extra))
+    else
+        for slot = 1, 2 do
+            if p.weapons[slot] then put('weapon', p.weapons[slot].weapon_id, 1) end
+        end
+        if p.armor then put('armor', p.armor.id, 1) end
+        for id, n in y3.util.sortPairs(p.throwables) do
+            if n > 0 then put('throwable', id, n) end
+        end
+        for _, item in ipairs(p.bag) do put(item.kind, item.id, 1) end
+        view.kit_note.set(string.format('随身整备    背包 %d/%d 格    安全箱 %d 格', #p.bag, p.bag_limit, p.safe_limit))
     end
-    if p.armor then put('armor', p.armor.id, 1) end
-    for id, n in y3.util.sortPairs(p.throwables) do
-        if n > 0 then put('throwable', id, n) end
-    end
-    for _, item in ipairs(p.bag) do put(item.kind, item.id, 1) end
-    view.kit_note.set(string.format('随身整备    背包 %d/%d 格    安全箱 %d 格', #p.bag, p.bag_limit, p.safe_limit))
     for i, slot in ipairs(view.kit) do
         local one = kit[i]
         if one then
@@ -378,6 +403,10 @@ local function refresh_deploy(p, view)
     end
 
     -- 出发前值得提醒的事，最多两条
+    if not State.uses_cash() then
+        view.advice.set('成长页可兑换起始武器、训练角色和选择探索倾向。成功撤离后保留积分、图鉴与成就。')
+        return
+    end
     local tips, forts = {}, 0
     for _, item in ipairs(prof.stash_items) do forts = forts + (item.kind == 'fort' and 1 or 0) end
     if forts > 0 and #p.bag < p.bag_limit then tips[#tips + 1] = '仓库里还有 ' .. forts .. ' 件工事没带，仓库页可以一键带上。' end
@@ -424,7 +453,7 @@ local function refresh_detail(p, screen, view, entry)
 end
 
 local function refresh_grid(p, screen, view)
-    local page, group = PAGES[screen.tab], current_group(screen)
+    local page, group = current_page(screen), current_group(screen)
     local entries = page.entries(p, group)
     local where = screen.tab .. '.' .. group
     local pages = math.max(1, math.ceil(#entries / PER_PAGE))
@@ -469,7 +498,7 @@ function LobbyUI.refresh_player(pdata)
         return
     end
     refresh_frame(pdata, screen, view)
-    local page = PAGES[screen.tab]
+    local page = current_page(screen)
     show(view.deploy, page == nil)
     show(view.grid, page ~= nil)
     local tools = page and page.tools and page.tools(pdata, current_group(screen)) or {}
@@ -489,7 +518,7 @@ function LobbyUI.refresh_player(pdata)
     if page then
         view.section.set(page.title)
         view.note.set(page.note(pdata, current_group(screen)))
-        view.kit_hint.set('点格子查看详情，花钱的操作都在右侧按钮上')
+        view.kit_hint.set(page==GrowthPage and '选择装备或角色，消耗积分需再次确认' or '点格子查看详情，花钱的操作都在右侧按钮上')
         refresh_grid(pdata, screen, view)
     else
         view.section.set('出征选图')
@@ -552,7 +581,7 @@ local function bind(pdata, screen)
         on('mode_' .. mode, function(p) if LobbyUI.on_select_mode then LobbyUI.on_select_mode(p, mode) end end)
     end
     for i = 1, MAX_GROUPS do
-        on('group_' .. i, function() if PAGES[screen.tab] and PAGES[screen.tab].groups[i] then screen.group[screen.tab] = i end end)
+        on('group_' .. i, function() if current_page(screen) and current_page(screen).groups[i] then screen.group[screen.tab] = i end end)
     end
     for i = 1, MAX_TOOLS do
         on('tool_' .. i, function() if screen.tools[i] then screen.tools[i].run() end end)

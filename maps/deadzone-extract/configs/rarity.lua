@@ -55,6 +55,7 @@ Rarity.TIERS = {
         color_tag   = '|cFFFACC15',
         value_mult  = 18.0,
     },
+    red = { id='red', tier=6, name='红装', short='红', color_hex='#EF4444', color_tag='|cFFEF4444' },
     red_loot = {
         id          = 'red_loot',
         tier        = 6,

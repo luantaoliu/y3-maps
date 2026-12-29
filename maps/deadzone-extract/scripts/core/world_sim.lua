@@ -7,6 +7,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
 local WorldLaws     = require(ROOT .. 'configs.world_laws')
 local WorldCues     = require(ROOT .. 'configs.world_cues')
 local ReactionWorld = require(ROOT .. 'shared.scripts.world.reaction_world')
@@ -90,6 +91,16 @@ function WorldSim.enlist_zombie(zdata)
         living = true, payload = cfg.payload, zdata = zdata,
         locate = unit_locator(unit), place = unit_placer(unit),
         hurt = function(amount, channel, source, pen)
+            local p = source and source.pdata
+            local reaction = RogueGear.passive(p, 'reaction')
+            if reaction and reaction.channels[channel] and State.ready(p) then
+                local now = y3.game.current_game_run_time()
+                if now >= (p.rogue.arc_ready or 0) then
+                    p.rogue.arc_ready = now + reaction.cooldown
+                    local pt = unit:get_point()
+                    State.world:schedule_burst(reaction.burst, pt:get_x(), pt:get_y(), {source=source})
+                end
+            end
             Combat.hit_zombie(zdata, amount, { source = source, channel = channel, pen = pen })
         end,
         mobility = function()
@@ -113,6 +124,10 @@ end
 function WorldSim.enlist_player(pdata)
     local unit = pdata.hero
     pdata.entity = State.world:add({
+        ignore_ground=function(medium)
+            local ignore=RogueGear.passive(pdata,'ignore_media')
+            return ignore and ignore[medium]
+        end,
         team = 'squad', material = 'flesh', radius = 38, mass = 1.6, living = true, pdata = pdata,
         locate = function()
             if pdata.extracted or not unit:is_exist() then
@@ -132,7 +147,9 @@ function WorldSim.enlist_player(pdata)
             else
                 mult = mult * Tuning.final(pdata, 'env_self')
             end
-            Combat.hit_player(pdata, amount * mult, {})
+            local a=pdata.armor
+            if a and a.durability>0 and a.mod and a.mod.channel==channel then mult=mult*(1-a.mod.resistance) end
+            Combat.hit_player(pdata, amount * mult * (RogueGear.armor(pdata,'environment') or 1), {})
         end,
         mobility = function(mult)
             pdata.env_speed = mult

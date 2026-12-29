@@ -733,10 +733,11 @@ function World:run_patches()
                     if law.contact.status then
                         self:add_status(e, law.contact.status, p.source, law.contact.duration)
                     end
-                    if law.contact.speed then
+                    local ignore=e.ignore_ground and e.ignore_ground(p.medium)
+                    if law.contact.speed and not ignore then
                         e.contact_speed = math.min(e.contact_speed or 1, law.contact.speed)
                     end
-                    if law.contact.glide and e.place and not e.anchored then
+                    if not ignore and law.contact.glide and e.place and not e.anchored then
                         self:glide(e, law.contact.glide)
                     end
                 end

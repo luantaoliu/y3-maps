@@ -126,7 +126,7 @@ local function reward_carrier(killer)
     end
     AttachmentAndClass.attach_to_active_gun(target, ids[math.random(1, #ids)])
     add_fort(target, { 'turret_shotgun', 'turret_mg' })
-    if math.random() < TacticalDepth.LOOT_CARRIER.red_chance then
+    if State.uses_cash() and math.random() < TacticalDepth.LOOT_CARRIER.red_chance then
         add_red(target, 'cipher_drive')
     end
     HudBridge.broadcast('|cFF4ADE80【截杀成功】补给丧尸掉落了高阶配件与炮台。|r')
@@ -190,7 +190,7 @@ local function open_vault(pdata, free)
         local guns = LootRoller.top_guns(State.current_map_cfg)
         WeaponSystem.equip(pdata, guns[math.random(1, #guns)], nil, true)
         add_fort(pdata, { 'turret_flamer', 'turret_gatling', 'turret_shotgun' })
-        if math.random() < vcfg.red_chance then
+        if State.uses_cash() and math.random() < vcfg.red_chance then
             add_red(pdata, 'perfect_serum')
             HudBridge.spawn_vfx('loot_red_beam', vault.point, { scale = 1.8, time = 4.0 })
         end
@@ -222,9 +222,9 @@ local function start_download()
             return
         end
         for _, p in ipairs(State.get_active_players()) do
-            p.cash_earned = p.cash_earned + 2500
+            State.award_cash(p, 2500)
         end
-        HudBridge.broadcast('|cFF4ADE80【数据回收完成】全队每人 +$2,500 并获得战术三选一。|r')
+        HudBridge.broadcast(State.uses_cash() and '【数据回收完成】全队每人 +$2,500 并获得战术三选一。' or '【数据回收完成】全队获得战术三选一。')
         PerkSystem.offer_squad('完成突发无线电救援')
     end)
 end

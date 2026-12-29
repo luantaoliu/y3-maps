@@ -31,6 +31,10 @@ function ContractSystem.accept(contract_id)
         progress  = 0,
         completed = false,
     }
+    if not State.uses_cash() then
+        HudBridge.broadcast('【任务已接取】' .. cfg.name .. '，目标 ' .. cfg.target_count .. '，完成获得战术强化。')
+        return true
+    end
     HudBridge.broadcast(string.format(
         '|cFF38BDF8【悬赏已接取】%s：%s（赏金 $%d）|r',
         cfg.name, cfg.desc, cfg.reward_cash
@@ -54,20 +58,20 @@ local function advance(objective_type, amount)
                 cdata.completed = true
                 local fcfg = cdata.cfg.bonus_fort and Fortifications.get(cdata.cfg.bonus_fort)
                 local active = State.get_active_players()
-                local mut_mult = State.mutator_mult('contract_cash_mult')
-                local total_reward = math.floor(cdata.cfg.reward_cash * mut_mult)
-                local each_cash = math.floor(total_reward / math.max(1, #active))
-
-                for idx, pdata in ipairs(active) do
-                    pdata.cash_earned = pdata.cash_earned + each_cash
-                    if fcfg and idx == 1 then
-                        InventorySystem.add_item(pdata, { kind = 'fort', id = fcfg.id, value = fcfg.value })
-                    end
+                if fcfg and active[1] then
+                    InventorySystem.add_item(active[1], { kind = 'fort', id = fcfg.id, value = fcfg.value })
                 end
-                HudBridge.broadcast(string.format(
-                    '|cFF4ADE80【悬赏达成！】%s 完成！全队每人获得 +$%d%s，并触发一次战术三选一强化！|r',
-                    cdata.cfg.name, each_cash, fcfg and ('，并获得防线补给：' .. fcfg.name) or ''
-                ))
+                if not State.uses_cash() then
+                    HudBridge.broadcast('【任务完成】' .. cdata.cfg.name .. '，全队获得战术强化。')
+                else
+                    local total = math.floor(cdata.cfg.reward_cash * State.mutator_mult('contract_cash_mult'))
+                    local each_cash = math.floor(total / math.max(1, #active))
+                    for _, pdata in ipairs(active) do State.award_cash(pdata, each_cash) end
+                    HudBridge.broadcast(string.format(
+                        '|cFF4ADE80【悬赏达成！】%s 完成！全队每人获得 +$%d%s，并触发一次战术三选一强化！|r',
+                        cdata.cfg.name, each_cash, fcfg and ('，并获得防线补给：' .. fcfg.name) or ''
+                    ))
+                end
                 PerkSystem.offer_squad('完成悬赏：' .. cdata.cfg.name)
                 if cdata.cfg.next_contract then
                     chain_list[#chain_list + 1] = cdata.cfg.next_contract

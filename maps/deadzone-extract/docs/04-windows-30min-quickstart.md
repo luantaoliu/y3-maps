@@ -69,6 +69,33 @@ python tools/y3_import.py objects "D:/DeadzoneMap"
 
 **地形碰撞码**：只有自己在编辑器里手摆了额外障碍时才需要。站到障碍旁输入 `-collision` 读出类型码，填进 `editor_ids.lua` 的 `terrain.solid_collision_types`。官方文档没列出这些取值，所以默认留空。
 
+## 雾松岭
+
+本地 `DeadzoneExtract/EntryMap` 已保存雾松岭，可直接运行。战区共用这个场景，网页试玩仍使用随机城市。
+
+重建前备份整个 EntryMap。以下命令会覆盖 65×65 格点的地形高度、地表和 `dz_city_` 摆件。修改生成器后先运行不带 `--check` 的生成命令，更新场景包和玩法数据。安装对应版本的脚本，用 Y3 打开地图后在源码目录执行以下命令。
+
+```powershell
+python tools/build_ridge.py --check
+python tools/y3_import.py scene "C:/Program Files/y3/games/2.0/game/LocalData/DeadzoneExtract" assets/scenes/ridge.json
+```
+
+确认 `script/deadzone/configs/baked_city.lua` 包含 `plan = 'ridge'` 和种子 582951。实测时从山脚出发，分别沿公路和林径到山顶，检查弯道碰撞、树冠遮挡和闸门绕行。
+
+## 海关大道
+
+从雾松岭切回海关大道时会把地形恢复为平地。切换场景会替换已有的 `dz_city_` 摆件并重新绘制地面，请先备份手动修改。保存到 Program Files 需要对工程目录有写权限。
+
+1. 在地图源码目录运行 `python tools/build_bayfront.py --check`。修改街区后去掉 `--check` 重新打包。
+2. 安装新版脚本并打开 65×65 格点的工程，再运行以下命令。需要保留现有物编时只运行场景命令。
+3. 确认 `script/deadzone/configs/baked_city.lua` 包含 `plan = 'bayfront'` 和种子 582950。检查路口标线与道路平行，楼房没有侵占车道。首次下载模型后如有缺失，保存并重新打开工程。
+
+```powershell
+python tools/y3_import.py scene "C:/Program Files/y3/games/2.0/game/LocalData/DeadzoneExtract" assets/scenes/bayfront.json
+```
+
+同一个 EntryMap 中切换战区仍沿用固定街区。恢复程序生成的城市时需要同时撤掉场景摆件、固定配置并恢复地面。下一节的常规场景包、海关大道和雾松岭三选一。
+
 ## 第 5 步：一键导入图标、官方素材与场景
 
 用编辑器打开这张地图并保持打开，然后执行：

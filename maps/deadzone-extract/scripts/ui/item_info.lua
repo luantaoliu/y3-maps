@@ -5,6 +5,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
 local Weapons        = require(ROOT .. 'configs.weapons')
 local Fortifications = require(ROOT .. 'configs.fortifications')
 local Gear           = require(ROOT .. 'configs.armor_and_throwables')
@@ -15,7 +16,7 @@ local Expedition     = require(ROOT .. 'configs.expedition')
 local ItemInfo = {}
 
 ItemInfo.KIND_NAMES = {
-    weapon = '枪械', armor = '护甲', fort = '工事', attachment = '配件', consumable = '补给',
+    accessory = '饰品', trigger_item = '任务道具', weapon = '枪械', armor = '护甲', fort = '工事', attachment = '配件', consumable = '补给',
     throwable = '投掷物', gadget = '战术道具', valuable = '战利品', cargo = '特殊货物',
 }
 
@@ -63,6 +64,8 @@ local function plain(source, fallback)
 end
 
 local READERS = {
+    accessory = plain(function(id) return RogueGear.accessories[id] end),
+    trigger_item = plain(function(id) return RogueGear.triggers[id] end),
     weapon = weapon,
     fort = fort,
     armor = armor,
@@ -86,9 +89,19 @@ local READERS = {
 ---@return table { name, rarity, sub, desc, stats, icon }
 function ItemInfo.of(item)
     local info = READERS[item.kind] and READERS[item.kind](item.id) or { name = tostring(item.id), rarity = 'common' }
+    local unique = RogueGear.unique(item.unique_id or (item.slot and item.slot.unique_id))
+    if unique then
+        info.name, info.rarity = unique.name, unique.rarity
+        info.desc = unique.desc or info.desc
+    end
     info.rarity = info.rarity or 'common'
     info.sub = info.sub or ItemInfo.KIND_NAMES[item.kind]
     info.desc = info.desc or ''
+    local mod=item.mod or item.slot and item.slot.mod
+    if mod then
+        if mod.name then info.name=mod.name..' · '..info.name end
+        if #mod.names>0 then info.desc=table.concat(mod.names,'，')..'。'..info.desc end
+    end
     info.stats = info.stats or {}
     info.icon = item.kind .. '_' .. item.id
     local attached = item.attachments or item.slot and item.slot.attachments

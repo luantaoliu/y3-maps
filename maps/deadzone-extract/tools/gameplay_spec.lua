@@ -93,8 +93,10 @@ end
 -- ============================================================================
 
 ---从真实 X 键进入，推进布防、守点、登机和结算
-local function extraction_flow(map, exit_id)
-    local M, State = raid({ map = map, players = 2 })
+local function extraction_flow(map, exit_id, rogue)
+    local M, State = raid({ map = map, players = 2, dynamic_ui=rogue, assets=rogue and 'bound',
+        camp=rogue and function(m) m.chat('-rogue') end })
+    local cash, stash = State.players[1].profile.cash, #State.players[1].profile.stash_items
     local Zones = require('configs.map_zones').EXTRACTION_POINTS
     local ecfg = Zones[exit_id]
     local p = State.players[1]
@@ -109,7 +111,7 @@ local function extraction_flow(map, exit_id)
         end
         assert(State.power_switches_on >= State.power_switches_req, '配电箱没有合上')
     end
-    if State.current_map_cfg.rules.require_power_key then
+    if not rogue and State.current_map_cfg.rules.require_power_key then
         goto_landmark(State, ecfg.point_key)
         M.key('X')
         assert(not State.extraction.active, '没拿到密钥就能呼救')
@@ -127,7 +129,16 @@ local function extraction_flow(map, exit_id)
     local center = goto_landmark(State, ecfg.point_key)
     M.key('X')
     local ext = State.extraction
+    if rogue then
+        assert(not ext.active and p.busy_action == 'call_extract', '呼救应先进入读条防误触')
+        M.advance(2.6)
+    end
     assert(ext.active and ext.point_cfg.id == exit_id and ext.stage == 'prep', '呼救没有进入布防阶段')
+    if rogue then
+        assert(State.elapsed_sec < 4 and ext.stage_left_sec == 30)
+        assert(ext.duration == 180)
+        assert(ext.point_cfg.final_wave.counts.tyrant >= 1)
+    end
     M.advance(ext.stage_left_sec + 0.5)
     assert(ext.stage == 'hold', '布防结束后没有进入守点')
 
@@ -155,6 +166,16 @@ local function extraction_flow(map, exit_id)
         assert(ext.spawned_waves[i], '第 ' .. i .. ' 波没有出现')
     end
     assert(State.ended and p.extracted and p.settled, '登机后没有结算')
+    if rogue then
+        local d=p.result.by_rarity
+        local expected=(200+d.epic*30+d.legendary*60+d.red*120)*({1,1.35,1.8})[map]
+        assert(p.result.rogue and p.result.saved and p.result.points==math.floor(expected+0.5))
+        assert(p.profile.cash == cash and #p.profile.stash_items == stash)
+        assert(p.profile.roguelike.maps[tostring(map)].clears == 1)
+        assert(require('scripts.core.defense').mult(ext)==1)
+        assert(require('scripts.ui.raid_ui').view(1).gains[1])
+        return
+    end
     assert(p.profile.raids_won == 1 and p.profile.raids_played == 1)
     assert(said(M, 'SEED: 582914'), '战报没有写种子')
 end
@@ -162,6 +183,12 @@ end
 for _, e in ipairs({ { 1, 1 }, { 1, 2 }, { 1, 3 }, { 1, 4 }, { 2, 2 }, { 2, 3 }, { 3, 4 } }) do
     CASES[string.format('撤离全流程_图%d_%d号点', e[1], e[2])] = function()
         extraction_flow(e[1], e[2])
+    end
+end
+
+for _, e in ipairs({{1,1},{2,2},{2,3},{3,4}}) do
+    CASES[string.format('肉鸽 · 图%d开局撤离与守潮%d', e[1], e[2])] = function()
+        extraction_flow(e[1], e[2], true)
     end
 end
 
@@ -253,6 +280,10 @@ CASES['撤离点机关'] = function()
     M.advance(0.5)
     assert(before - boss.hp > 300, '油罐爆破没有伤到桥面目标')
 
+    ext.point_cfg,ext.used=Zones[4],false
+    p.ammo.rifle_556=nil
+    M.key('E')
+    assert(not ext.used,'缺弹不能消耗固定机枪的使用次数')
     p.ammo.rifle_556 = 100
     boss:set_point(M.point(center.x + 300, center.y))
     boss.hit = nil
@@ -871,6 +902,53 @@ CASES['同一种子重现城市与战报'] = function()
     end
     assert(shown, '界面上没有显示种子')
     assert(State.current_map_id == 1)
+end
+
+CASES['雾松岭：闸门封闭时撤离、物资与林间刷新点均可达'] = function()
+    package.preload['configs.baked_city'] = function()
+        return {map=1, seed=582951, plan='ridge'}
+    end
+    local M = raid({ players=2, assets='bound' })
+    local city = require('scripts.core.city').layout
+    local gen = require('shared.scripts.world.city_generator')
+    local spawn = city.landmarks.squad_spawn
+    local reached = gen.flood(city, spawn.x, spawn.y)
+    assert(city.skeleton == 'ridge' and #city.gates >= 2 and #city.safehouses == 4)
+    for _,cfg in ipairs(require('configs.city_blocks').landmarks) do
+        local p = assert(city.landmarks[cfg.key])
+        local _, i = gen.cell_at(city,p.x,p.y)
+        assert(reached[i],cfg.key)
+    end
+    for _,list in ipairs({city.crates,city.spawns,city.prop_slots}) do
+        assert(#list >= 90)
+        for _,p in ipairs(list) do
+            local _,i = gen.cell_at(city,p.x,p.y)
+            assert(reached[i])
+        end
+    end
+    M.advance(10)
+end
+
+CASES['海关大道：双人开局后四个撤离口和所有物资都能步行到达'] = function()
+    package.preload['configs.baked_city'] = function()
+        return { map = 1, seed = 582950, plan = 'bayfront' }
+    end
+    local M = raid({ players = 2, seed = 123456, assets = 'bound' })
+    M.advance(15)
+    local gen = require('shared.scripts.world.city_generator')
+    local city = require('scripts.core.city').layout
+    assert(city.skeleton == 'bayfront' and #city.safehouses == 4 and #city.gates == 4)
+    assert(#city.spawns >= 100 and #city.prop_slots >= 100)
+    local start = city.landmarks.squad_spawn
+    local reached = gen.flood(city, start.x, start.y)
+    local function check(p)
+        local _, index = gen.cell_at(city, p.x, p.y)
+        assert(reached[index], '不可达位置 ' .. index)
+    end
+    for _, site in ipairs(require('configs.city_blocks').landmarks) do
+        check(assert(city.landmarks[site.key], site.key))
+    end
+    for _, crate in ipairs(city.crates) do check(crate) end
 end
 
 CASES['导入场景后城市固定，墙有碰撞但不重复摆模型'] = function()
@@ -1795,6 +1873,1034 @@ CASES['物资箱和信标不会被攻击或引走感染者，工事照常挨打'
 end
 
 -- ============================================================================
+
+local function rogue_raid(map)
+    local M, state = raid({players=2, map=map, assets='bound', camp=function()
+        assert(require('scripts.core.state').rogue_enabled)
+    end})
+    local sites = {}
+    for _, site in ipairs(state.rogue_raid.sites) do sites[site.cfg.kind] = site end
+    for _, p in ipairs(state.get_active_players()) do
+        p.hold_fire = true
+        p.bag_limit = 50
+    end
+    local function visit(obj, pid)
+        state.players[pid or 1].hero:set_point(obj.point)
+        M.key('F', pid or 1)
+    end
+    local function kill(u)
+        state.players[1].hero:damage({target=u, type='真实', damage=1000000})
+        assert(not u:is_alive())
+    end
+    return M, state, sites, visit, kill
+end
+
+CASES['肉鸽 · 实际钥匙、共享领取和搜索中断'] = function()
+    local M, state, sites, visit, kill = rogue_raid(1)
+    local key = sites.key
+    visit(key.obj)
+    assert(not key.done)
+    kill(key.guard)
+    assert(require('scripts.core.chest_spawner').can_open(key.cfg.lock_id))
+    visit(key.obj, 2)
+    assert(not key.reward)
+    M.advance(1.5)
+    for _, u in ipairs(key.enemies) do if u:is_alive() then kill(u) end end
+    local chest = assert(key.reward)
+    local p, q = state.players[1], state.players[2]
+    visit(chest)
+    visit(chest, 2)
+    assert(chest.searcher == p and not q.channel)
+    p.hero:set_point(M.point(-8000,-8000))
+    M.advance(0.3)
+    assert(not chest.searcher and not chest.chest.opened)
+    p.bag_limit = #p.bag+1
+    visit(chest)
+    M.advance(4.3)
+    assert(chest.chest.opened and not chest.gone and #chest.remaining > 0)
+    local before, left = #q.bag, #chest.remaining
+    visit(chest, 2)
+    assert(chest.gone and #q.bag == before+left)
+end
+
+CASES['肉鸽 · 实验室、道具揭雾、隐藏头目与必红箱'] = function()
+    local M, state, sites, visit, kill = rogue_raid(1)
+    local lab, secret = sites.switch, sites.secret
+    assert(not secret.obj and not secret.guard)
+    visit(lab.obj)
+    for i, node in ipairs(lab.nodes) do
+        assert(node.visible)
+        visit(node)
+        assert(lab.progress == i)
+    end
+    assert(lab.done)
+    visit(lab.reward)
+    M.advance(4.3)
+    local p = state.players[1]
+    assert(p.bag[#p.bag].kind == 'trigger_item')
+    local n = #p.bag
+    M.chat('-use_secret ' .. n)
+    -- 共鸣器震荡波击杀周围敌人可能同时发放补给，按实例检查消耗。
+    assert(state.rogue_raid.revealed[secret.cfg.zone])
+    for _,it in ipairs(p.bag) do assert(it.id~=secret.cfg.trigger_item_id) end
+    assert(secret.obj.visible and secret.guard)
+    kill(secret.guard)
+    n=#p.bag+1
+    visit(secret.reward)
+    M.advance(4.8)
+    local item = p.bag[n]
+    assert(require('scripts.ui.item_info').of(item).rarity == 'red')
+end
+
+CASES['肉鸽 · 巢穴、诅咒确认和护送评级'] = function()
+    local M, state, sites, visit, kill = rogue_raid(2)
+    for _, node in ipairs(sites.nest.nodes) do kill(node.enemy) end
+    local power = state.power_unlocked
+    kill(sites.nest.guard)
+    assert(state.power_unlocked == power)
+    assert(sites.nest.reward)
+    visit(sites.curse.obj)
+    assert(not sites.curse.reward)
+    visit(sites.curse.obj)
+    assert(not sites.curse.reward)
+    M.advance(2)
+    for _, u in ipairs(sites.curse.enemies) do if u:is_alive() then kill(u) end end
+    assert(sites.curse.reward)
+    local escort = sites.escort
+    visit(escort.obj)
+    assert(escort.npc)
+    escort.npc:set_hp(escort.cfg.hp*0.6)
+    escort.npc:set_point(escort.dest)
+    state.players[1].hero:set_point(escort.dest)
+    M.advance(1.2)
+    assert(escort.reward.chest.preset == 'tier4_purple')
+end
+
+CASES['肉鸽 · 坠机防守离开暂停、队友接力'] = function()
+    local M, state, sites, visit = rogue_raid(3)
+    local hold = sites.hold
+    visit(hold.obj)
+    M.advance(2.1)
+    local elapsed = hold.elapsed
+    assert(elapsed > 0)
+    for _, p in ipairs(state.get_active_players()) do p.hero:set_point(M.point(-8000,-8000)) end
+    M.advance(2)
+    assert(hold.elapsed == elapsed)
+    state.players[2].hero:set_point(hold.point)
+    M.advance(hold.cfg.duration-elapsed+0.2)
+    assert(hold.reward and hold.elapsed == hold.cfg.duration)
+end
+
+CASES['肉鸽 · 穿戴、配件容量、拆卸迁移和战斗属性'] = function()
+    local M, state = rogue_raid(1)
+    local p = state.players[1]
+    local eq = require('scripts.core.rogue_equipment')
+    local mods = require('scripts.core.attachment_and_class')
+    local guns = require('configs.weapons')
+    local function add(kind, id, rarity)
+        local item = eq.item{type=kind,id=id,rarity=rarity}
+        assert(require('scripts.core.inventory_system').add_item(p, item))
+        return #p.bag
+    end
+    p.weapons = {{weapon_id='mp5k',mag=2},{weapon_id='hk416',mag=3}}
+    p.active_slot = 1
+    M.chat('-attach ' .. add('attachment','drive_chip','uncommon'))
+    local a,b = p.weapons[1], p.weapons[2]
+    assert(eq.count(a)==1 and eq.limit(a)==1)
+    local index = add('attachment','fast_mag','uncommon')
+    M.chat('-attach ' .. index)
+    assert(p.bag[index] and eq.count(a)==1)
+    M.key('Q')
+    M.chat('-transfer 1')
+    assert(eq.count(a)==0 and eq.count(b)==1)
+    M.chat('-attach ' .. index)
+    M.chat('-attach ' .. add('attachment','scope','epic'))
+    M.chat('-attach ' .. add('attachment','compensator_heavy','rare'))
+    assert(eq.count(b)==4)
+    local function stats() return mods.calc_effective_gun(p,b,guns.get(b.weapon_id)) end
+    local before = stats()
+    M.chat('-detach core')
+    assert(eq.count(b)==3 and stats().rpm < before.rpm)
+    M.chat('-wear ' .. add('accessory','quick_gloves','rare'))
+    assert(stats().reload_time < before.reload_time)
+    M.chat('-unwear 1')
+    assert(stats().reload_time == before.reload_time)
+    for i=1,5 do M.chat('-wear ' .. add('accessory','core','red')) end
+    assert(#p.rogue.accessories==4 and p.bag[#p.bag].kind=='accessory' and stats().split)
+    M.chat('-wear_armor ' .. add('armor','vest','uncommon'))
+    p.armor.durability=11
+    M.chat('-wear_armor ' .. add('armor','plate','epic'))
+    M.chat('-wear_armor ' .. #p.bag)
+    assert(p.armor.durability==11)
+    M.chat('-equip ' .. add('weapon','railgun','red'))
+    local gun = p.weapons[p.active_slot]
+    assert(gun.unique_id=='railgun' and eq.limit(gun)==4)
+    M.chat('-gear')
+end
+
+CASES['肉鸽 · 快捷位上限、背包位置变化和实际使用'] = function()
+    local M, state = rogue_raid(1)
+    local p = state.players[1]
+    local eq = require('scripts.core.rogue_equipment')
+    local gear = require('configs.rogue_gear')
+    local inv = require('scripts.core.inventory_system')
+    p.bag = {}
+    for i=1,5 do
+        inv.add_item(p, {kind='consumable',id='bandage'})
+        M.chat('-bind ' .. i)
+    end
+    for i=1,3 do
+        inv.add_item(p, {kind='fort',id='claymore'})
+        M.chat('-bind ' .. #p.bag)
+    end
+    assert(#p.rogue.bars.quick == 4 and #p.rogue.bars.buildslot == 2)
+    M.chat('-drop 1')
+    assert(not eq.shortcuts(p, gear.bars[1])[1])
+    M.chat('-quick 4')
+    M.advance(2.5)
+    assert(#p.bag == 6 and not eq.shortcuts(p, gear.bars[1])[4])
+    M.chat('-buildslot 2')
+    M.advance(5)
+    assert(#p.bag == 5 and not eq.shortcuts(p, gear.bars[2])[2])
+    eq.start(p, 5)
+    assert(p.rogue.capacity == 5)
+    eq.start(p, 0)
+    assert(p.rogue.capacity == 0)
+end
+
+CASES['肉鸽 · Tab 装备与 M 地图、护送失败'] = function()
+    local M, state = raid({dynamic_ui=true, camp=function(m) m.chat('-rogue') end})
+    local p = state.players[1]
+    p.bag = {{kind='accessory', id='quick_gloves', owner_pid=p.player_id}}
+    M.key('TAB')
+    local view = require('scripts.ui.raid_bag').view(1)
+    view.nodes.cell_1.click()
+    view.nodes.act_1.click()
+    assert(#p.bag==0 and #p.rogue.accessories==1)
+    M.key('M')
+    assert(require('scripts.ui.tac_map').view(1).open)
+    M.key('M')
+    for _, site in ipairs(state.rogue_raid.sites) do
+        if site.cfg.kind == 'escort' then
+            p.hero:set_point(site.point)
+            M.key('F')
+            p.hero:damage({target=site.npc, type='真实', damage=1000000})
+            M.advance(1.2)
+            assert(site.done and not site.reward and not site.destination.visible)
+            return
+        end
+    end
+    error('缺少护送事件')
+end
+
+CASES['肉鸽 · 显式布局与空配置'] = function()
+    local cfg = require('configs.rogue_raid')
+    local input = {{x=0,y=0},{x=10,y=20},{x=50,y=100}}
+    local rules = {sites={},regular={},regular_count=0,supplies={}}
+    local sites, boxes, rest = cfg.plan(input, rules)
+    assert(#sites==0 and #boxes==0 and #rest==3)
+    rules.sites={{kind='switch',count=1}}
+    rules.regular={'tier2_green'}
+    rules.regular_count=1
+    sites, boxes, rest = cfg.plan(input, rules)
+    assert(sites[1].anchor == input[3] and sites[1].nodes[1] == input[2])
+    assert(boxes[1].preset=='tier2_green' and #rest==0 and #input==3)
+    rules.regular={}
+    assert(not pcall(cfg.plan,input,rules))
+end
+
+local function merchant_raid(dynamic)
+    local M, state = raid({players=2, dynamic_ui=dynamic, assets='bound', camp=function(m)
+        local cfg = require('configs.merchant').trial
+        cfg.spawn_chance, cfg.duration_sec = 1, 8
+        m.chat('-rogue')
+        m.chat('-lock_loot')
+    end})
+    local shop = assert(state.rogue_raid.merchants[1])
+    for _, p in ipairs(state.get_active_players()) do
+        p.hold_fire = true
+        p.hero:set_point(shop.point)
+        p.hero:set_attr('最大生命',200)
+        p.hero:set_hp(200)
+        p.bag = {}
+        M.key('F', p.player_id)
+        assert(p.merchant_session and p.merchant_session.shop==shop)
+    end
+    return M, state, shop, state.players[1], state.players[2]
+end
+
+CASES['肉鸽 · 商人鲜血契约与共享库存'] = function()
+    local M, state, shop, p, q = merchant_raid(true)
+    local view = p.merchant_view
+    assert(view and view.box.visible)
+    view.goods[1].btn.click()
+    assert(p.hero:get_hp()==200 and not shop.offers[1].sold)
+    M.chat('-trade 1',2)
+    view.confirm.btn.click()
+    assert(p.hero:get_attr('最大生命')==140 and p.hero:get_hp()==140)
+    assert(shop.offers[1].sold and #p.bag==1 and p.bag[1].owner_pid==1)
+    M.chat('-confirm',2)
+    assert(q.hero:get_hp()==200 and #q.bag==0)
+    q.hero:set_hp(1)
+    M.chat('-trade 2',2)
+    M.chat('-confirm',2)
+    assert(q.hero:get_hp()==1 and not shop.offers[2].sold)
+    q.hero:set_hp(100)
+    q.bag_limit=0
+    M.chat('-confirm',2)
+    assert(q.hero:get_hp()==100 and not shop.offers[2].sold)
+    q.bag_limit=1
+    M.chat('-confirm',2)
+    assert(q.hero:get_hp()==65 and q.hero:get_attr('最大生命')==200 and q.bag[1].kind=='fort')
+    assert(p.cash_earned==0 and q.cash_earned==0)
+    M.advance(8.2)
+    assert(shop.closed and shop.obj.gone and not view.box.visible and not q.merchant_session)
+end
+
+CASES['肉鸽 · 商人易物校验、满包交换和物品移位'] = function()
+    local M, state, shop, p = merchant_raid(true)
+    local e = require('scripts.core.economy')
+    assert(e.calc_value({type='weapon',rarity='rare',slot_factor=1.5})==300)
+    assert(e.calc_value({kind='weapon',id='m134_minigun',unique_id='railgun'})==2200)
+    local a = {kind='weapon', id='scar_h', owner_pid=1, value=0}
+    local b = {kind='weapon', id='m4a1', owner_pid=1, value=1}
+    local low = {kind='weapon', id='mp5k', owner_pid=1, value=999999}
+    local other = {kind='armor', id='crye_cpc_iv', owner_pid=2}
+    p.bag, p.bag_limit = {a,b,low,other}, 4
+    local function refuse(items)
+        assert(not shop:trade(p,3,items,shop.revision))
+        assert(not shop.offers[3].sold and #p.bag==4 and p.hero:get_hp()==200)
+    end
+    refuse({a})
+    refuse({a,a})
+    refuse({a,other})
+    refuse({a,low})
+    refuse({a,{kind='weapon',id='scar_h',owner_pid=1}})
+    assert(not shop:trade(p,5,{b},shop.revision))
+    assert(shop.offers[1].item.id~=shop.offers[5].item.id)
+    local same = {kind='weapon', id=shop.offers[5].item.id, owner_pid=1}
+    p.bag[1] = same
+    assert(not shop:trade(p,5,{same,b},shop.revision))
+    p.bag[1] = a
+    local view = p.merchant_view
+    view.goods[3].btn.click()
+    view.items[1].btn.click()
+    view.items[2].btn.click()
+    p.bag[1],p.bag[3]=p.bag[3],p.bag[1]
+    view.confirm.btn.click()
+    assert(shop.offers[3].sold and #p.bag==3 and p.bag[1]==low and p.bag[2]==other)
+    assert(p.bag[3]==shop.offers[3].item and p.hero:get_hp()==200)
+end
+
+CASES['肉鸽 · 商人刷新上限与过期报价'] = function()
+    local M, state, shop, p, q = merchant_raid(false)
+    M.chat('-trade 1',2)
+    M.chat('-reroll')
+    assert(p.hero:get_hp()==200)
+    M.chat('-confirm')
+    assert(shop.rerolls==1 and p.hero:get_hp()==160)
+    M.chat('-confirm',2)
+    assert(#q.bag==0 and q.hero:get_hp()==200 and not shop.offers[1].sold)
+    M.chat('-reroll')
+    M.chat('-confirm')
+    assert(shop.rerolls==2 and p.hero:get_hp()==128)
+    M.chat('-reroll')
+    M.chat('-confirm')
+    assert(shop.rerolls==2 and p.hero:get_hp()==128)
+    M.chat('-trade 1')
+    p.hero:set_point(M.point(-9000,-9000))
+    M.chat('-confirm')
+    assert(not p.merchant_session and p.hero:get_hp()==128 and #p.bag==0)
+end
+
+CASES['肉鸽 · 商人选址与单局无货币'] = function()
+    local M, state, sites, visit, kill = rogue_raid(1)
+    local merchant = require('scripts.core.merchant_spawner')
+    local cfg={inventory={},spawn_chance=1,max_count=3,candidate_points={},announce_mode='hidden'}
+    assert(#merchant.spawn(cfg)==0)
+    cfg.candidate_points={M.point(1,1),M.point(2,2)}
+    local shops = merchant.spawn(cfg)
+    assert(#shops==2 and shops[1].point~=shops[2].point)
+    shops[1]:advance(9999)
+    assert(not shops[1].closed and #shops[1].offers==0)
+    cfg.spawn_chance=0
+    assert(#merchant.spawn(cfg)==0)
+    cfg.inventory={{count=1,rarity='rare',cost={type='gold'}}}
+    assert(not pcall(merchant.spawn,cfg))
+    local p = state.players[1]
+    local balance = p.profile.cash
+    kill(sites.key.guard)
+    p.pending_perks={'emergency_air_support'}
+    M.chat('-pick 1')
+    local contracts=require('scripts.core.contract_system')
+    contracts.accept('fort_defense')
+    for i=1,state.contracts.fort_defense.cfg.target_count do contracts.on_fort_deployed() end
+    assert(state.contracts.fort_defense.completed and p.pending_perks)
+    local ctx = require('scripts.core.loot_system').context(p)
+    local roller = require('scripts.core.loot_roller')
+    local rng = require('shared.scripts.world.prng').new(9)
+    for i=1,300 do
+        local drops = roller.roll_box({rng=rng, zone_id='red',theme='precinct',cache_tier=2},ctx)
+        for _, drop in ipairs(drops) do assert(drop.kind~='valuable') end
+    end
+    assert(p.cash_earned==0 and state.players[2].cash_earned==0 and p.profile.cash==balance)
+end
+
+CASES['肉鸽 · 个人撤离、存档重读和下局共享解锁'] = function()
+    local M, state, sites, visit, kill = rogue_raid(1)
+    local p, mate = state.players[1], state.players[2]
+    visit(sites.switch.obj)
+    for _, node in ipairs(sites.switch.nodes) do visit(node) end
+    visit(sites.switch.reward)
+    M.advance(4.3)
+    M.chat('-use_secret ' .. #p.bag)
+    kill(sites.secret.guard)
+    assert(p.rogue.run.bosses==1 and mate.rogue.run.bosses==0)
+    assert(not state.rogue_raid.unlocked.hidden_boss)
+    M.fire('玩家-离开游戏',{player=mate.player})
+    assert(mate.result.points==0 and not mate.profile.roguelike)
+    p.bag[#p.bag+1] = {kind='accessory', id='core'}
+    p.bag[#p.bag+1] = {kind='accessory', id='core'}
+    p.bag[#p.bag+1] = {kind='accessory', id='quick_gloves',owner_pid=2}
+    p.hero.attrs['最大生命'],p.hero.hp=1e9,1e9
+    goto_landmark(state,require('configs.map_zones').EXTRACTION_POINTS[1].point_key)
+    M.key('X')
+    M.advance(216)
+    assert(p.extracted and p.result.saved and p.result.events==2)
+    M.chat('-codex')
+    assert(said(M, '重启深渊 1/1') and said(M,'分裂弹头'))
+    require('scripts.core.raid_settlement').settle_player(p,true,10)
+    local saved = require('scripts.meta.archive_system').load_profile(p.player)
+    local record = saved.roguelike
+    assert(record.maps['1'].clears==1 and record.codex['boss/tyrant'])
+    assert(record.codex['accessory/core'] and not record.codex['accessory/quick_gloves'])
+    assert(record.achievements.restart_abyss and record.achievements.hidden_boss and record.achievements.pierce_fog)
+    local next_player={profile=saved, rogue={}}
+    local unlocked=require('scripts.core.rogue_progress').begin({{profile={},rogue={}},next_player})
+    local loot=require('scripts.core.loot_generator')
+    for _, tier in ipairs({'legendary','red'}) do
+        local drops=loot.generate{slots={{rarity=tier, chance=1, count=1, types={'accessory'}}},
+            unlocked_achievements=unlocked, exclude_ids={'core'},rng=function() return 0 end}
+        assert(drops[1].id==(tier=='red' and 'dominion' or 'capacitor'))
+    end
+    local cfg=require('configs.rogue_raid')
+    local anchors={}
+    for i=1,30 do anchors[i]={x=i,y=0} end
+    local plans=cfg.plan(anchors,cfg,unlocked)
+    assert(#plans==8 and plans[8].config.name=='终极信号塔')
+    assert(plans[3].config.reward_item.id=='deep_beacon' and plans[6].config.trigger_item_id=='deep_beacon')
+    assert(cfg.sites[6].trigger_item_id=='crimson_resonator')
+end
+
+CASES['肉鸽 · 超时不写入图鉴或成就'] = function()
+    local M, state = rogue_raid(1)
+    require('scripts.core.rogue_progress').complete(state.get_active_players(),'restart_abyss')
+    state.elapsed_sec=state.deadline()-1
+    M.advance(4)
+    assert(state.ended)
+    for _, p in Mock.sorted(state.players) do
+        assert(p.settled and p.result.points==0 and p.result.discoveries==0 and not p.profile.roguelike)
+    end
+end
+
+CASES['肉鸽 · 自定义守点配置、积分和跨局累计'] = function()
+    local M,state=rogue_raid(1)
+    local plan=require('scripts.core.evacuation_plan')
+    local point={code='test',hold_seconds=50,waves={{at_sec=20,counts={walker=1}}}}
+    local cfg={prep_seconds=3,hold_seconds={test=10},hold_radius=450,final_minimum={}}
+    local result=plan.build(point,cfg)
+    assert(result.waves[1].at_sec==4 and not result.waves[1].counts.tyrant)
+    cfg.final_minimum={walker=3}
+    assert(plan.build(point,cfg).waves[1].counts.walker==3 and point.waves[1].counts.walker==1)
+    assert(not pcall(plan.build,point,{}))
+    local progress=require('scripts.core.rogue_progress')
+    local p={profile={},rogue={accessories={}},bag={{kind='accessory',id='core'}},weapons={}}
+    local weights={clears=2,events=3,bosses=4,discoveries=5,difficulty_mult=2}
+    for i=1,3 do
+        progress.begin({p})
+        progress.complete({p},'blood_moon')
+        p.rogue.run.bosses=1
+        local r=progress.finish(p,true,1,weights)
+        assert(r.points==(i==1 and 28 or 18) and #r.unlocks==(i==3 and 1 or 0))
+    end
+    assert(p.profile.roguelike.points==64 and p.profile.roguelike.achievements.blood_moon)
+    assert(not pcall(progress.finish,p,true,1,{}))
+end
+
+CASES['肉鸽 · 成就饰品的电弧冷却与炮台继承'] = function()
+    local M,state=rogue_raid(1)
+    clear_zombies(state)
+    local p=state.players[1]
+    local center=goto_landmark(state,'squad_spawn')
+    p.rogue.accessories={{kind='accessory',id='capacitor'},{kind='accessory',id='dominion'}}
+    local z=dummy(M,state,'walker',center:get_x()+500,center:get_y())
+    local source=require('scripts.core.combat').source_of(p)
+    local world=state.world
+    local n=#world.queue
+    world:hurt(z.entity,10,'electric',source)
+    world:hurt(z.entity,10,'thermal',source)
+    assert(#world.queue==n+1 and world.queue[n+1].id=='transformer_arc')
+    M.advance(3.2)
+    n=#world.queue
+    world:hurt(z.entity,10,'cold',source)
+    assert(#world.queue==n+1)
+    clear_zombies(state)
+    require('scripts.core.inventory_system').add_item(p,{kind='fort',id='turret_mg'})
+    require('scripts.core.fortification_system').deploy_from_bag(p,'turret_mg')
+    M.advance(4)
+    local _, f=next(state.fortifications)
+    assert(f,M.messages[#M.messages][2])
+    p.weapons[p.active_slot].weapon_id='m2_flamethrower'
+    local combat=require('scripts.core.combat')
+    local apply,hits=combat.apply_on_hit,0
+    combat.apply_on_hit=function(effect,pt,src,scale)
+        if effect.stimulus=='thermal' and src.pdata==p then hits=hits+1 end
+        apply(effect,pt,src,scale)
+    end
+    dummy(M,state,'walker',f.point:get_x()+95,f.point:get_y())
+    M.advance(1)
+    assert(hits>0, '炮台未继承火焰效果')
+    local before=hits
+    p.rogue.accessories={}
+    M.advance(1)
+    assert(hits==before)
+end
+
+CASES['肉鸽 · 阵亡无保底并保留已解锁记录'] = function()
+    local M,state=rogue_raid(1)
+    local p=state.players[1]
+    p.profile.roguelike={codex={['accessory/core']=true},points=12,achievements={},counters={},maps={}}
+    require('scripts.core.rogue_progress').mark(p,'hidden_boss')
+    clear_zombies(state)
+    p.armor=nil
+    local _, biter=dummy(M,state,'walker',0,0)
+    biter:damage({target=p.hero,damage=500,type='物理'})
+    M.advance(40)
+    assert(p.settled and p.result.points==0 and not state.ended)
+    local saved=p.profile.roguelike
+    assert(saved.points==12 and saved.codex['accessory/core'] and not saved.achievements.hidden_boss)
+end
+
+CASES['肉鸽 · 线索按距离分层且不提前揭雾'] = function()
+    local M,state,sites,visit=rogue_raid(1)
+    local lab=sites.switch
+    local cfg=lab.cfg.clue
+    local function move(pid,d)
+        state.players[pid].hero:set_point(M.point(lab.point:get_x()+d,lab.point:get_y()))
+    end
+    move(1,cfg.far+1)
+    move(2,cfg.far+1)
+    M.advance(1)
+    assert(not said(M,cfg.radio) and not lab.obj.visible)
+    move(1,cfg.far)
+    M.advance(1)
+    assert(said(M,cfg.radio,1) and not said(M,cfg.radio,2) and not lab.obj.visible)
+    move(1,cfg.near-1)
+    M.advance(3)
+    local n=0
+    for _,msg in ipairs(M.messages) do if msg[2]:find(cfg.hint,1,true) then n=n+1 end end
+    assert(n==1 and not lab.obj.visible and not sites.secret.obj)
+    visit(lab.obj)
+    assert(lab.obj.visible and lab.nodes[1].visible and not sites.secret.obj)
+end
+
+CASES['肉鸽 · 隐藏头目分阶段、预警躲避、狂暴与脱战'] = function()
+    local M,state,sites,visit,kill=rogue_raid(1)
+    local site,p=sites.secret,state.players[1]
+    local cfg=site.cfg.encounter
+    local function offset(d) return M.point(site.point:get_x()+d,site.point:get_y()) end
+    for _,member in ipairs(state.get_active_players()) do
+        member.hero.attrs['最大生命'],member.hero.hp=1e8,1e8
+        member.hero:set_point(offset(cfg.radius+500))
+    end
+    p.bag={{kind='trigger_item',id=site.cfg.trigger_item_id,owner_pid=1}}
+    M.chat('-use_secret 1')
+    local u, fight=site.guard,site.fight
+    local cap, attack=u:get_attr('最大生命'),u:get_attr('物理攻击')
+    M.advance(1)
+    assert(fight.phase==0)
+    p.hero:set_point(offset(450))
+    M.advance(1)
+    assert(fight.phase==1 and said(M,cfg.phases[1].hint))
+    u:set_hp(cap*cfg.phases[2].hp)
+    M.advance(1)
+    assert(fight.phase==2 and fight.target)
+    local oil=false
+    for _,patch in ipairs(state.world.patches) do
+        if patch.medium=='oil' and not patch.gone then oil=true end
+    end
+    assert(oil)
+    local mark=fight.target
+    p.hero:set_point(offset(1500))
+    M.advance(cfg.phases[2].charge.delay)
+    assert(not fight.target and u:get_point():get_distance_with(mark)<1)
+    assert(p.hero:get_point():get_distance_with(mark)>cfg.phases[2].charge.radius)
+    M.advance(cfg.phases[2].charge.interval-cfg.phases[2].charge.delay)
+    assert(fight.target)
+    p.hero:set_point(fight.target)
+    p.armor=nil
+    local hp=p.hero:get_hp()
+    M.advance(cfg.phases[2].charge.delay)
+    assert(p.hero:get_hp()<hp and not fight.target)
+    u:set_hp(cap*0.2)
+    M.advance(1)
+    assert(fight.phase==3 and u:get_attr('物理攻击')==attack)
+    M.advance(cfg.phases[3].enrage.delay)
+    assert(u:get_attr('物理攻击')>attack)
+    p.hero:set_point(offset(cfg.radius+100))
+    M.advance(1)
+    assert(fight.phase==0 and u:get_hp()==cap and u:get_attr('物理攻击')==attack and not site.reward)
+    p.hero:set_point(site.point)
+    M.advance(1)
+    assert(fight.phase==1)
+    kill(u)
+    local reward=site.reward
+    M.advance(3)
+    assert(reward and reward==site.reward and p.rogue.run.events==1 and p.rogue.run.bosses==1)
+end
+
+CASES['肉鸽 · 头目配置空阶段及非法参数'] = function()
+    Mock.install({players=1})
+    local validate=require('scripts.core.boss_encounter').validate
+    validate({radius=500,phases={}})
+    validate({radius=800,phases={{hp=1,hint='开始'},{hp=0.4,hint='增援'}}})
+    assert(not pcall(validate,{radius=500,phases={{hp=1,hint='a'},{hp=1,hint='b'}}}))
+    assert(not pcall(validate,{radius=500,phases={{hp=1,hint='a',hazard={medium='unknown'}}}}))
+    assert(not pcall(validate,{radius=0,phases={}}))
+end
+
+CASES['肉鸽 · 金枪换装、低血增伤和油面点燃'] = function()
+    local M,state=rogue_raid(1)
+    local p=state.players[1]
+    local eq=require('scripts.core.rogue_equipment')
+    local inv=require('scripts.core.inventory_system')
+    local mods=require('scripts.core.attachment_and_class')
+    local guns=require('configs.weapons')
+    local function equip(id)
+        assert(inv.add_item(p,eq.item{type='weapon',id=id,rarity='legendary'}))
+        M.chat('-equip '..#p.bag)
+        local slot=p.weapons[p.active_slot]
+        assert(slot.unique_id==id and eq.limit(slot)==4)
+        return slot
+    end
+    clear_zombies(state)
+    local pt=goto_landmark(state,'squad_spawn')
+    local ak=equip('thunder_ak')
+    local function damage()
+        return mods.calc_effective_gun(p,ak,guns.get(ak.weapon_id)).damage
+    end
+    local base=damage()
+    p.rogue.accessories={{kind='accessory',id='berserker'}}
+    p.hero.attrs['最大生命']=1000
+    p.hero.hp=900
+    assert(near(damage(),base*1.06))
+    p.hero.hp=100
+    assert(near(damage(),base*1.42))
+    p.hero.hp=1000
+    local gun=equip('hellfire')
+    assert(p.bag[#p.bag].unique_id=='thunder_ak')
+    local x,y=pt:get_x()+150,pt:get_y()
+    dummy(M,state,'walker',x,y)
+    local oil=state.world:spill('oil',x,y,120)
+    p.hold_fire=false
+    M.advance(0.5)
+    local burning=false
+    state.world:each_patch(x,y,0,function(patch)
+        if patch.medium=='fire' and patch.source.pdata==p then burning=true end
+    end)
+    assert(gun.mag<guns.get(gun.weapon_id).mag_size and oil.gone and burning)
+    assert(not guns.get(gun.weapon_id).on_hit)
+end
+
+CASES['肉鸽 · 雷霆概率边界、弹射上限与导电'] = function()
+    local M,state=rogue_raid(1)
+    clear_zombies(state)
+    local pt=goto_landmark(state,'squad_spawn')
+    local combat=require('scripts.core.combat')
+    local effect=require('configs.rogue_gear').weapons.thunder_ak.on_hit
+    local source=combat.source_of(state.players[1])
+    local targets={}
+    for i=1,6 do targets[i]=dummy(M,state,'walker',pt:get_x()+i*70,pt:get_y()) end
+    M.advance(0.3)
+    local points={}
+    local stimulate=state.world.stimulate
+    state.world.stimulate=function(world,kind,x,y,...)
+        if kind=='electric' then points[#points+1]=x end
+        return stimulate(world,kind,x,y,...)
+    end
+    local function fire(n)
+        combat.gun_effect(effect,targets[1],targets[1].unit:get_point(),source,1,function() return n end)
+    end
+    fire(0.2)
+    assert(#points==0)
+    fire(0.19)
+    assert(#points==4 and targets[1].unit:get_hp()<100000)
+    for i=2,#points do assert(points[i]~=points[i-1]) end
+    assert(not pcall(fire,1))
+end
+
+CASES['肉鸽 · 八把独特枪与十六饰品、冻结融甲和天雷'] = function()
+    local M,state=rogue_raid(1)
+    local gear=require('configs.rogue_gear')
+    local eq=require('scripts.core.rogue_equipment')
+    local combat=require('scripts.core.combat')
+    local effects=require('scripts.core.rogue_effects')
+    local p=state.players[1]
+    local source=combat.source_of(p)
+    for _, group in ipairs({'weapons','accessories'}) do
+        local count=0
+        for id,c in Mock.sorted(gear[group]) do
+            local kind=group=='weapons' and 'weapon' or 'accessory'
+            local item=eq.item{type=kind,id=id,rarity=c.rarity}
+            assert(require('scripts.ui.item_info').of(item).name==c.name)
+            local found=false
+            for _,drop in ipairs(require('configs.loot_tables').items) do
+                if id==drop.id and kind==drop.type then found=true end
+            end
+            assert(id=='blood_banner' and not found or id~='blood_banner' and found)
+            count=count+1
+        end
+        assert(count==(group=='weapons' and 8 or 17))
+    end
+    clear_zombies(state)
+    local pt=goto_landmark(state,'squad_spawn')
+    local z,u=dummy(M,state,'riot',pt:get_x()+180,pt:get_y())
+    M.advance(0.3)
+    local function hit(id) combat.gun_effect(gear.weapons[id].on_hit,z,u:get_point(),source,1) end
+    local armor=z.armor
+    hit('acid_twins')
+    assert(z.armor<armor)
+    for i=1,4 do hit('frost') end
+    assert(z.fragile_mult==1.35 and z.stunned_until>0)
+    local old=u:get_hp()
+    effects.on_kill(gear.weapons.judgement.kill,u:get_point(),source)
+    assert(u:get_hp()<old)
+    local calls=0
+    local shove=state.world.shove
+    state.world.shove=function(world,e,...)
+        if e==z.entity then calls=calls+1 end
+        shove(world,e,...)
+    end
+    hit('shock')
+    assert(calls>0)
+    local before=calls
+    effects.on_kill(gear.weapons.void_rifle.kill,pt,source,function() return 0.3 end)
+    M.advance(0.4)
+    assert(calls==before)
+    effects.on_kill(gear.weapons.void_rifle.kill,pt,source,function() return 0 end)
+    M.advance(0.4)
+    assert(calls>before)
+end
+
+CASES['肉鸽 · 沙漏恢复速度、不死之心只复活一次'] = function()
+    local M,state=rogue_raid(1)
+    local p=state.players[1]
+    p.armor=nil
+    p.hero.attrs['最大生命'],p.hero.hp=1000,100
+    p.rogue.accessories={{kind='accessory',id='hourglass'},{kind='accessory',id='heart'}}
+    local z,u=dummy(M,state,'walker',0,0)
+    u:set_attr('攻击间隔',1)
+    M.advance(1.1)
+    assert(z.warp==0.2 and u:get_attr('攻击间隔')==5)
+    M.advance(4.1)
+    assert(not z.warp and u:get_attr('攻击间隔')==1)
+    local function fatal() u:damage({target=p.hero,damage=5000,type='物理'}) end
+    fatal()
+    assert(p.hero.hp==1000 and not p.downed and p.rogue.revived)
+    fatal()
+    assert(p.hero.hp==1000)
+    M.advance(3.2)
+    fatal()
+    assert(p.downed)
+end
+
+CASES['肉鸽 · 四种地域剧本与两间道具密室'] = function()
+    local M,state,sites,visit,kill=rogue_raid(1)
+    local config=require('configs.rogue_raid')
+    local locks={}
+    local ridge=config.for_map(1,'ridge')
+    assert(ridge.sites[6].name=='雪崩暴君' and ridge.sites[3].reward_item.id=='weather_box')
+    for _,key in ipairs({1,2,3,'mountain'}) do
+        local rules=config.for_map(key,key)
+        local hidden=rules.sites[6]
+        assert(not locks[hidden.lock_id] and hidden.trigger_item_id==rules.sites[3].reward_item.id)
+        locks[hidden.lock_id]=true
+        require('scripts.core.boss_encounter').validate(hidden.encounter)
+    end
+    local p=state.players[1]
+    for _,id in ipairs({'infrared','passcard'}) do
+        local room=assert(state.rogue_raid.rooms[id])
+        assert(not room.obj)
+        p.bag={{kind='trigger_item',id=id,owner_pid=1}}
+        M.chat('-use_secret 1')
+        assert(room.guard and room.obj.visible and state.rogue_raid.revealed[room.cfg.zone])
+        kill(room.guard)
+        assert(room.reward and room.reward.chest.preset==room.cfg.preset)
+        visit(room.reward)
+        M.advance(5)
+        local found=false
+        for _,obj in ipairs(require('scripts.core.airdrop_and_crates').list()) do
+            if obj.stream==room.stream..'/next' then found=obj.chest.preset==room.cfg.next_preset end
+        end
+        assert(found)
+    end
+    assert(p.rogue.shield_until==state.players[2].rogue.shield_until and p.rogue.shield_until>0)
+end
+
+CASES['肉鸽 · 程序化装备品质、元素、词条与实例保留'] = function()
+    local M,s=rogue_raid(1)
+    local p=s.players[1]
+    local gen=require('scripts.core.loot_generator')
+    local roll=require('scripts.core.affix_generator').generate
+    local cfg=require('configs.rogue_affixes')
+    local eq=require('scripts.core.rogue_equipment')
+    local inv=require('scripts.core.inventory_system')
+    local rng=require('shared.scripts.world.prng').new(814)
+    local elements={}
+    for _,kind in ipairs({'armor','weapon'}) do
+        for _,tier in ipairs({'common','uncommon','rare','epic'}) do
+            local rule=cfg.tiers[tier]
+            for i=1,80 do
+                local d=gen.generate{slots={{rarity=tier,types={kind},count=1,chance=1}},rng=rng}[1]
+                local item=eq.item(d)
+                local mod=assert(item.mod)
+                assert(#mod.names>=rule.min and #mod.names<=rule.max and (mod.element~=nil)==(rule.scale~=nil))
+                local n=0
+                for _ in next,mod.values do n=n+1 end
+                assert(n==#mod.names)
+                if mod.element then elements[mod.element]=true end
+                assert(require('scripts.ui.item_info').of(item).rarity==tier)
+            end
+        end
+    end
+    for _,e in ipairs(cfg.elements) do assert(elements[e.id]) end
+    assert(not pcall(roll,'armor','epic',function() return 1 end))
+    assert(not pcall(roll,'armor','epic',nil,{tiers=cfg.tiers,armor={}}))
+    local mod=roll('weapon','epic',function() return 0 end)
+    local item=eq.item{type='weapon',id='hk416',rarity='epic',mod=mod}
+    inv.add_item(p,item)
+    M.chat('-equip '..#p.bag)
+    local gun=p.weapons[p.active_slot]
+    local w=require('configs.weapons').get(gun.weapon_id)
+    local eff=require('scripts.core.attachment_and_class').calc_effective_gun(p,gun,w)
+    assert(gun.mod==mod and eff.damage>w.damage and eff.armor_pen>w.armor_pen)
+    inv.add_item(p,eq.item{type='weapon',id='hellfire',rarity='legendary'})
+    M.chat('-equip '..#p.bag)
+    assert(p.bag[#p.bag].mod==mod)
+    M.chat('-equip '..#p.bag)
+    assert(p.weapons[p.active_slot].mod==mod)
+    local armor=roll('armor','rare',function() return 0.2 end)
+    inv.add_item(p,eq.item{type='armor',id='iotv_iii',rarity='rare',mod=armor})
+    for _=1,3 do M.chat('-wear_armor '..#p.bag) end
+    assert(p.armor.mod==armor and armor.channel=='thermal')
+end
+
+CASES['肉鸽 · 撤离明暗事件、隐藏击杀与首次图鉴计分'] = function()
+    local M,s=rogue_raid(1)
+    local progress=require('scripts.core.rogue_progress')
+    local p=s.players[1]
+    p.bag={{kind='weapon',id='hk416'},{kind='weapon',id='akm',unique_id='thunder_ak'},
+        {kind='accessory',id='core'},{kind='accessory',id='core'}}
+    progress.complete({p})
+    progress.complete({p},'hidden_boss',true)
+    p.rogue.run.bosses,p.rogue.run.hidden_bosses=3,1
+    local first=progress.finish(p,true,1)
+    assert(first.points==200+60+120+250+30+60+120 and first.by_rarity.red==1)
+    progress.begin({p})
+    assert(progress.finish(p,true,2).points==270)
+    assert(progress.finish(p,false,3).points==0 and p.profile.roguelike.points==first.points+270)
+end
+
+CASES['肉鸽 · 营地训练、兑换、存档回滚与战地大背包'] = function()
+    local growth
+    local M,s=raid{players=2,assets='bound',dynamic_ui=true,camp=function(m,state)
+        m.chat('-rogue')
+        local p=state.players[1]
+        growth=require('scripts.meta.rogue_growth')
+        -- 模拟成长上线前已经有积分和图鉴的存档。
+        p.profile.roguelike={points=5000,maps={},codex={},achievements={},counters={}}
+        m.chat('-growth')
+        press(1,'tab_chars')
+        press(1,'group_2')
+        assert(lobby(1).shown[1].where=='chars.starter')
+        assert(p.profile.roguelike.starters==nil)
+        m.chat('-starter 5')
+        m.chat('-starter 5')
+        m.chat('-role engineer')
+        m.chat('-train')
+        m.chat('-train')
+        m.chat('-train')
+        m.chat('-train')
+        m.chat('-explore clue')
+        m.chat('-explore search')
+        local r=p.profile.roguelike
+        assert(r.points==1800 and r.explore=='search' and r.levels.engineer==3)
+        local archive=require('scripts.meta.archive_system')
+        local save=archive.save_profile
+        archive.save_profile=function() return false end
+        assert(not growth.change(p,'starter','2'))
+        archive.save_profile=save
+        local loaded=archive.load_profile(p.player).roguelike
+        assert(loaded.points==1800 and loaded.starter==5 and p.profile.roguelike==r)
+        assert(not growth.change(state.players[2],'role','medic'))
+        require('configs.game_balance').debug_commands=true
+        m.chat('-mock_pay field_pack')
+        m.chat('-mock_pay field_pack')
+    end}
+    local p,q=s.players[1],s.players[2]
+    assert(p.rogue.capacity==5 and q.rogue.capacity==4 and p.bag_limit==q.bag_limit+4)
+    assert(p.class_id=='engineer' and p.growth.engineering==0.15 and p.growth.search==0.10 and not p.growth.clue)
+    assert(p.weapons[1].weapon_id=='usps_tactical' and p.weapons[1].attachments.optic=='iron_sight')
+    assert(q.weapons[1].weapon_id=='glock19' and not q.weapons[2])
+    p.rogue.accessories={{kind='accessory',id='core'}}
+    local old=p.profile.roguelike.points
+    growth.prepare(p,require('scripts.core.weapon_system'),require('scripts.core.armor_system'))
+    require('scripts.core.rogue_equipment').start(p)
+    assert(#p.rogue.accessories==0 and p.profile.roguelike.points==old)
+end
+
+CASES['肉鸽 · 探索压力渐增，撤离和头目不减量'] = function()
+    local _,s=rogue_raid(1)
+    local z=require('scripts.core.zombie_ai')
+    local ramp=s.rogue_raid.rules.exploration_ramp
+    local function wave(t)
+        s.elapsed_sec=t
+        assert(#z.expand_counts({tyrant=1})==1)
+        return #z.expand_counts({walker=100})
+    end
+    local early,mid,late=wave(0),wave(ramp.seconds/2),wave(ramp.seconds)
+    assert(early<mid and mid<late and late==wave(ramp.seconds*2))
+    s.extraction.active=true
+    assert(wave(0)==late)
+    s.players[2].downed=true
+    assert(wave(0)==late)
+    s.players[2].alive=false
+    assert(wave(0)<late)
+    s.rogue_raid.rules.scale_by_survivors=false
+    assert(wave(0)==late)
+end
+
+CASES['肉鸽 · 共享枪弹随领取者发放且备用枪不吞装备'] = function()
+    local M,s,_,visit=rogue_raid(1)
+    local p,q=s.players[1],s.players[2]
+    local box
+    for _,obj in ipairs(s.rogue_raid.objects) do if obj.chest and not obj.chest.lock_id then box=obj break end end
+    local id='akm'
+    local kind=require('configs.weapons').get(id).ammo_type
+    local amount=require('configs.loot_and_contracts').AMMO[kind].pack_amount
+    box.remaining={{kind='weapon',id=id},{kind='weapon',id=id}}
+    p.bag_limit=#p.bag+1
+    visit(box)
+    assert(p.ammo[kind]==amount and (q.ammo[kind] or 0)==0)
+    visit(box,2)
+    assert(q.ammo[kind]==amount and box.gone)
+    local w=require('scripts.core.weapon_system')
+    p.weapons[1].mag=0
+    p.ammo[require('configs.weapons').get(p.weapons[1].weapon_id).ammo_type]=0
+    w.start_reload(p)
+    assert(p.active_slot==3)
+    M.chat('-equip '..#p.bag)
+    assert(p.active_slot==2 and p.weapons[2].weapon_id==id and p.weapons[3].unlimited)
+    assert(p.ammo[kind]==amount)
+end
+
+CASES['肉鸽 · 破甲击退中连锁击杀不会访问已移除目标'] = function()
+    local M,s=rogue_raid(1)
+    clear_zombies(s)
+    local p=s.players[1]
+    local pt=p.hero:get_point()
+    local _,a=dummy(M,s,'walker',pt.x+50,pt.y)
+    local _,b=dummy(M,s,'walker',pt.x+80,pt.y)
+    p.armor.durability=1
+    p.armor.mod={values={shock={radius=500,push=450}}}
+    local hits=0
+    s.world.shove=function()
+        hits=hits+1
+        s.zombies[b:get_id()]=nil
+        b:remove()
+    end
+    a:damage({target=p.hero,type='物理',damage=50,common_attack=true})
+    assert(hits==1 and p.armor.durability==0)
+end
+
+CASES['肉鸽 · 载具常驻、全清终局尸潮解锁猩红收容仓与浴血战旗'] = function()
+    local M,s=rogue_raid(1)
+    local p=s.players[1]
+    p.hero.attrs['最大生命'],p.hero.hp=1e9,1e9
+    local ecfg=require('configs.map_zones').EXTRACTION_POINTS[1]
+    local center=goto_landmark(s,ecfg.point_key)
+    M.key('X')
+    M.advance(2.6)
+    local ext=s.extraction
+    M.advance(ext.stage_left_sec+0.5)
+    assert(ext.stage=='hold' and ext.duration==180)
+    -- 撤离点 180 秒结束时刷出最后一大波，载具落地后原地待命不离场
+    local far=require('scripts.core.city').landmark_point('extract_helipad')
+    M.advance(179)
+    -- 提前走到登机圈外，验证载具常驻不会 25 秒飞走
+    p.hero:set_point(far)
+    M.advance(2)
+    assert(ext.stage=='boarding' and not ext.all_waves_sent, '终局大潮不应在载具落地的同一秒刷出')
+    M.advance(ext.point_cfg.final_wave.delay + 1)
+    assert(ext.all_waves_sent, '落地延迟后终局大潮没有刷出')
+    M.advance(40)
+    assert(ext.active and ext.stage=='boarding' and not p.extracted, 'stay_open 载具不应超时离场')
+    -- 彻底清光所有撤离尸潮怪物（等待分帧队列刷完并清零）
+    for _=1,30 do
+        clear_zombies(s)
+        M.advance(1)
+        if ext.horde_cleared then break end
+    end
+    assert(ext.horde_cleared and p.rogue.run.pending.horde_clear, '全清撤离尸潮未触发成就')
+    assert(said(M, '[系统] 成就解锁【尸潮终结者】'), '未弹出系统成就公告')
+    -- 验证浴血战旗按周围活怪数增伤（且不在普通红箱池）
+    clear_zombies(s)
+    local eq=require('scripts.core.rogue_equipment')
+    local banner=eq.item{type='accessory',id='blood_banner',rarity='red'}
+    banner.owner_pid=p.player_id
+    p.bag[#p.bag+1]=banner
+    assert(eq.wear(p,#p.bag))
+    local slot=p.weapons[p.active_slot]
+    local base={damage=100,rpm=300,range=1000,reload_time=2,spread_deg=2,crit_chance=0,armor_pen=0}
+    eq.apply(p,slot,base,0)
+    local pt2=p.hero:get_point()
+    for i=1,10 do dummy(M,s,'walker',pt2.x+100+i*10,pt2.y) end
+    local boosted={damage=100,rpm=300,range=1000,reload_time=2,spread_deg=2,crit_chance=0,armor_pen=0}
+    eq.apply(p,slot,boosted,0)
+    assert(math.abs(boosted.damage-base.damage*1.16)<0.01, '浴血战旗未按周围怪物数正确增伤')
+    -- 随后走回登机圈撤离入档
+    p.hero:set_point(center)
+    M.advance(2)
+    assert(p.extracted)
+    local saved=require('scripts.meta.archive_system').load_profile(p.player)
+    assert(saved.roguelike and saved.roguelike.achievements.horde_clear)
+end
+
+CASES['肉鸽 · 右键智能交互与底部操作栏按钮'] = function()
+    local M,s=rogue_raid(1)
+    local p=s.players[1]
+    local Hotkeys=require('scripts.input.hotkeys')
+    -- 1. 右键点远处的撤离点：挂起自动呼救，走进范围后进入 2.5s 防误触读条
+    local ecfg=require('configs.map_zones').EXTRACTION_POINTS[1]
+    local center=require('scripts.core.city').landmark_point(ecfg.point_key)
+    assert(Hotkeys.right_click(p, center))
+    assert(p.pending_interact and p.pending_interact.kind=='extract')
+    p.hero:set_point(center)
+    M.advance(0.3)
+    assert(not s.extraction.active and p.busy_action=='call_extract', '右键撤离点应先读条防误触')
+    -- 读条期间右键空地应立即取消呼救
+    Hotkeys.right_click(p, y3.point.create(center:get_x()+2000, center:get_y()+2000, 0))
+    M.advance(0.2)
+    assert(not s.extraction.active and not p.busy_action, '右键移动应取消撤离读条')
+    -- 再次右键撤离点并等满 2.5 秒读条后正式启动撤离
+    assert(Hotkeys.right_click(p, center))
+    M.advance(2.6)
+    assert(s.extraction.active and s.extraction.point_cfg.id==1, '读条完成后未启动撤离')
+    -- 2. 底部操作栏按钮点击切枪与换弹
+    p.weapons[2]={weapon_id='akm',mag=30,attachments={}}
+    assert(Hotkeys.trigger_action(p, 'Q'))
+    assert(p.active_slot==2, '点击切枪动作未切换武器')
+end
 
 local name = ...
 if not name then

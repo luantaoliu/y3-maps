@@ -7,6 +7,8 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Weapons = require(ROOT .. 'configs.weapons')
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
 local Rarity             = require(ROOT .. 'configs.rarity')
 local Fortifications     = require(ROOT .. 'configs.fortifications')
 local LootAndContracts   = require(ROOT .. 'configs.loot_and_contracts')
@@ -96,6 +98,10 @@ local function over_limit(fcfg)
         end
     end
     local max_turrets, max_solids = GameBalance.build_limit(State.human_count)
+    for _, member in ipairs(State.get_active_players()) do
+        local bonus=RogueGear.passive(member,'turret_limit') or 0
+        max_turrets,max_solids=max_turrets+bonus,max_solids+bonus
+    end
     if fcfg.kind == 'turret' and turrets >= max_turrets then
         return string.format('全队炮台已达上限（%d 座）。', max_turrets)
     elseif solids >= max_solids then
@@ -104,11 +110,11 @@ local function over_limit(fcfg)
 end
 
 ---@return boolean
-function FortificationSystem.deploy_at_point(pdata, target_point, fort_id)
+function FortificationSystem.deploy_at_point(pdata, target_point, fort_id, selected)
     if not State.ready(pdata) or Channel.is_busy(pdata) then
         return false
     end
-    local fcfg, item = InventorySystem.find_fort(pdata, fort_id)
+    local fcfg, item = InventorySystem.find_fort(pdata, fort_id, selected)
     local free = not fort_id and has_emergency_wall(pdata)
     if free then
         fcfg = Fortifications.get('wall_riot')
@@ -133,7 +139,7 @@ function FortificationSystem.deploy_at_point(pdata, target_point, fort_id)
         target_point = City.open_point(here:get_x() + math.cos(rad) * 180, here:get_y() + math.sin(rad) * 180)
     end
 
-    local seconds = fcfg.deploy_time * Tuning.final(pdata, 'deploy')
+    local seconds = fcfg.deploy_time * Tuning.final(pdata, 'deploy') / (1+(pdata.growth and pdata.growth.engineering or 0))
     HudBridge.notify(pdata.player, string.format('正在架设 %s（%.1f 秒）...', Rarity.format(fcfg.rarity, fcfg.name), seconds))
     Channel.start(pdata, 'deploy', seconds, function(completed)
         local pos = free or InventorySystem.index_of(pdata, item)
@@ -164,8 +170,8 @@ end
 ---@param pdata table
 ---@param fort_id string?
 ---@return boolean
-function FortificationSystem.deploy_from_bag(pdata, fort_id)
-    return FortificationSystem.deploy_at_point(pdata, nil, fort_id)
+function FortificationSystem.deploy_from_bag(pdata, fort_id, selected)
+    return FortificationSystem.deploy_at_point(pdata, nil, fort_id, selected)
 end
 
 -- ============================================================================
@@ -236,7 +242,7 @@ local function repair(pdata, fdata)
     if fdata.unit:get_hp() >= fdata.unit:get_attr('最大生命') * 0.95 then
         return false
     end
-    local mult = (pdata.class_cfg and pdata.class_cfg.repair_mult or 1)
+    local mult = (pdata.class_cfg and pdata.class_cfg.repair_mult or 1) * (1+(pdata.growth and pdata.growth.engineering or 0))
         * (1 + PlatformStore.perk(pdata.player, 'repair_bonus', 0))
     local kit = InventorySystem.find_consumable(pdata, 'repair_kit')
     local now = y3.game.current_game_run_time()
@@ -296,7 +302,10 @@ local function turret_fire(fdata, now, dt, overdrive)
     local cfg, unit, point = fdata.cfg, fdata.unit, fdata.point
     local owner = y3.player.get_by_id(fdata.owner_pid)
     local pellets, pierce = cfg.pellets or 1, cfg.pierce or 1
-    local targets = Combat.visible_zombies(point, cfg.range, owner, math.max(pellets, pierce))
+    local builder = State.get_player(fdata.owner_pid)
+    local range=cfg.range*(RogueGear.passive(builder,'turret_range') or 1)
+    local rpm=cfg.rpm*(RogueGear.passive(builder,'turret_speed') or 1)
+    local targets = Combat.visible_zombies(point, range, owner, math.max(pellets, pierce))
     if #targets == 0 then
         fdata.next_time = now + 0.2
         return false
@@ -307,7 +316,7 @@ local function turret_fire(fdata, now, dt, overdrive)
     if not overdrive then
         fdata.ammo_left = fdata.ammo_left - 1
     end
-    fdata.next_time = math.max(now - dt, fdata.next_time) + 60.0 / (cfg.rpm * (overdrive and 1.5 or 1))
+    fdata.next_time = math.max(now - dt, fdata.next_time) + 60.0 / (rpm * (overdrive and 1.5 or 1))
 
     HudBridge.play_sfx_3d(cfg.sfx_fire, point, false, unit:get_id())
     HudBridge.spawn_vfx(cfg.vfx_muzzle, unit, { angle = aim, time = 0.14 })
@@ -328,6 +337,12 @@ local function turret_fire(fdata, now, dt, overdrive)
     end
     if cfg.on_hit then
         Combat.apply_on_hit(cfg.on_hit, target_pt, source, fdata.dps_mult)
+    end
+    if RogueGear.passive(builder, 'inherit_on_hit') then
+        local slot = builder.weapons[builder.active_slot]
+        local gun = slot and RogueGear.unique(slot.unique_id)
+        local effect = gun and gun.on_hit or slot and Weapons.get(slot.weapon_id).on_hit
+        if effect then Combat.gun_effect(effect, targets[1], target_pt, source, fdata.dps_mult) end
     end
     if fdata.ammo_left <= 0 then
         HudBridge.broadcast(string.format('|cFFFFC107%s 弹药已耗尽！请靠近按 F 补充弹链！|r', cfg.name))

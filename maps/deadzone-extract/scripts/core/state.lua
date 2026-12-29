@@ -16,6 +16,7 @@ local State = {
     started            = false,
     ended              = false,
     elapsed_sec        = 0,
+    rogue_enabled      = true,       -- 唯一本体玩法（每局从零发育、无金币、饰品与事件构筑）
     lobby_ready        = {},         -- { [pid] = true } 整备期准备就绪表
     phase              = 'day', -- 'day' | 'dusk' | 'night' | 'failed'
     human_count        = 1,
@@ -263,6 +264,15 @@ end
 function State.ready(p)
     return p and not p.offline and not p.left and p.alive and not p.downed and not p.extracted and p.hero and p.hero:is_alive()
         and not State.ended
+end
+
+-- 唯一本体玩法不再使用旧版现金与仓库系统
+function State.uses_cash()
+    return false
+end
+
+function State.award_cash(p, amount)
+    if State.uses_cash() then p.cash_earned = p.cash_earned + amount end
 end
 
 return State

@@ -29,11 +29,12 @@ end
 function Defense.prepare(ext)
     ext.extra, ext.votes, ext.device, ext.used = 0, nil, nil, false
     ext.emergency = {}
+    ext.horde_units, ext.horde_pending, ext.horde_cleared, ext.all_waves_sent = {}, 0, false, false
     Hud.broadcast('圈内按 E 启动一次机关 · ' .. ext.point_cfg.device.hint)
     local squad = State.get_active_players()
     local packs, strikes = 0, 0
     for _, p in ipairs(squad) do
-        local radio = BaseCfg.building(p.profile, 'radio')
+        local radio = not p.rogue and BaseCfg.building(p.profile, 'radio')
         if radio then
             packs, strikes = math.max(packs, radio.packs), math.max(strikes, radio.strikes or 0)
         end
@@ -106,12 +107,12 @@ DEVICES.strike = {
 
 DEVICES.mounted_gun = {
     start = function(_, cfg, p)
-        if p.ammo[cfg.ammo] < cfg.ammo_cost then
+        if (p.ammo[cfg.ammo] or 0) < cfg.ammo_cost then
             return string.format('至少需要 %d 发 %s。', cfg.ammo_cost, Ammo[cfg.ammo].name)
         end
     end,
     tick = function(ext, cfg, p)
-        if not inside(ext, p) or p.ammo[cfg.ammo] < cfg.ammo_cost then
+        if not inside(ext, p) or (p.ammo[cfg.ammo] or 0) < cfg.ammo_cost then
             Hud.broadcast('机枪操作中断。')
             return false
         end
@@ -157,7 +158,13 @@ function Defense.wave(ext, counts)
             return
         end
     end
-    ZombieAI.spawn_horde_staggered(ext.center_point, ext.point_cfg.spawn_angles, counts, 1650)
+    local planned = ZombieAI.spawn_horde_staggered(ext.center_point, ext.point_cfg.spawn_angles, counts, 1650, function(unit)
+        ext.horde_pending = math.max(0, (ext.horde_pending or 1) - 1)
+        if unit and ext.horde_units then
+            ext.horde_units[unit:get_id()] = unit
+        end
+    end)
+    ext.horde_pending = (ext.horde_pending or 0) + planned
 end
 
 local function device_tick(ext)
@@ -189,6 +196,7 @@ end
 ---@param rounds integer? 不传则按当前加守轮次
 ---@return number
 function Defense.mult(ext, rounds)
+    if ext.point_cfg.rogue then return 1 end
     return ext.point_cfg.reward_mult * (1 + 0.5 * (rounds or ext.extra or 0)) + State.mutator_sum('extract_mult_add')
 end
 
@@ -199,6 +207,7 @@ end
 -- 倒计时末尾投票，缺票或否决不延误原定救援。
 function Defense.hold_tick(ext)
     device_tick(ext)
+    if ext.point_cfg.rogue then return end
     local left = ext.stage_left_sec
     if ext.extra > 0 and left == 15 then
         Hud.broadcast('救援即将到达，请向撤离圈靠拢。')

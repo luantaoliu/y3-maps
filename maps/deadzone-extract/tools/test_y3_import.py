@@ -278,6 +278,16 @@ class FakeEditor:
         self.decorations = [item for item in self.decorations if item["id"] not in set(ids)]
         return {"ok": True, "deleted": len(ids)}
 
+    def terrain_hill_flat_block(self, cells):
+        if not hasattr(self, "elevation"):
+            self.elevation = {}
+        for cell in cells:
+            self.elevation[cell["x"],cell["z"]] = cell["detail_height"]
+        return {"applied": len(cells)}
+
+    def terrain_get_block(self, cells):
+        return [dict(cell, detail_height=self.elevation[cell["x"],cell["z"]]) for cell in cells]
+
     def terrain_draw_texture_block(self, cells):
         for cell in cells:
             if not all(isinstance(cell.get(key), int) for key in ("x", "z", "texture_type")):
@@ -723,6 +733,67 @@ def test_shipped_scene(case):
             assert len(editor.saved) == len(pack["items"]) and not editor.problems
         baked = (case.configs / "baked_city.lua").read_text(encoding="utf-8")
         assert f"map = {pack['map']}, seed = {pack['seed']}" in baked, baked
+
+
+def test_bayfront(case):
+    """场景：海关大道拒绝错误尺寸，在 65 格点地图保存后切换到固定街区"""
+    import build_bayfront
+    path = build_bayfront.OUT
+    assert json.loads(path.read_text(encoding="utf-8")) == build_bayfront.build()
+    case.run("scripts", case.root)
+    with FakeEditor(case.root) as editor:
+        args = ("scene", case.root, path, "--url", editor.url)
+        assert "尺寸不匹配" in case.run(*args, code=1)
+        assert not editor.saved
+        editor.info.update(width=65, height=65)
+        case.run(*args)
+        assert len(editor.saved) == len(tool.load_pack(path)["items"]) and not editor.problems
+        assert "plan = 'bayfront'" in (case.configs / "baked_city.lua").read_text(encoding="utf-8")
+        lines = [d for d in editor.saved if d["name"].startswith("dz_city_中线")]
+        assert {round(d["yaw_deg"], 4) for d in lines} == {0, 1.5708}
+        (case.configs / "bayfront.lua").unlink()
+        assert "先更新脚本" in case.run(*args, code=1)
+
+
+def test_ridge(case):
+    """场景：雾松岭绝对高度回读、再次导入与切回平地"""
+    import build_ridge
+    pack, data = build_ridge.build()
+    assert pack == json.loads(build_ridge.PACK.read_text(encoding="utf-8"))
+    assert data == build_ridge.DATA.read_text(encoding="utf-8")
+    case.run("scripts", case.root)
+    with FakeEditor(case.root) as editor:
+        editor.info.update(width=65, height=65)
+        for _ in range(2):
+            case.run("scene", case.root, build_ridge.PACK, "--url", editor.url)
+            assert len(editor.saved) == len(pack["items"])
+            assert [editor.elevation[x,z] for x in range(65) for z in range(65)] == pack["heights"]
+        assert "plan = 'ridge'" in (case.configs / "baked_city.lua").read_text(encoding="utf-8")
+        case.run("scene", case.root, build_ridge.PACK.with_name("bayfront.json"), "--url", editor.url)
+        assert set(editor.elevation.values()) == {0}
+
+
+def test_mountain(case):
+    """场景：参数山地核对工程尺寸、地形、脚本和坏包拦截"""
+    import generate_map
+    pack = generate_map.generate(width=200, height=144, seed=9, extraction_count=2)
+    path = case.pack(**pack)
+    case.run("scripts", case.root)
+    with FakeEditor(case.root) as editor:
+        args = ("scene", case.root, path, "--url", editor.url)
+        editor.info.update(width=65, height=65)
+        assert "129×129" in case.run(*args, code=1)
+        assert not editor.saves and not editor.decorations
+        editor.info.update(width=129, height=129)
+        case.run(*args)
+        assert len(editor.saved) == len(pack["items"])
+        assert [editor.elevation[x,z] for x in range(129) for z in range(129)] == pack["heights"]
+        assert (case.configs / "baked_city.lua").read_text(encoding="utf8") == tool.mountain_lua(pack)
+        pack["layout"]["sites"][0][0] = "invalid"
+        case.pack(**pack)
+        before = len(editor.calls)
+        assert "layout" in case.run(*args, code=1)
+        assert len(editor.calls) == before
 
 
 def test_scene_pack(case):

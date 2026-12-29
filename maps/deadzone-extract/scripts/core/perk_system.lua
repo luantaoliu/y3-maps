@@ -77,7 +77,7 @@ function PerkSystem.offer_three(pdata, reason)
         local pcfg = ModesAndPerks.PERKS[perk_id]
         HudBridge.notify(pdata.player, string.format(
             '  [%d] %s — %s',
-            i, Rarity.format(pcfg.rarity, pcfg.name), pcfg.desc
+            i, Rarity.format(pcfg.rarity, pcfg.name), pdata.rogue and pcfg.rogue_desc or pcfg.desc
         ))
     end
 end
@@ -152,7 +152,7 @@ function PerkSystem.choose(pdata, choice_idx)
         end
     end
     if eff.bonus_cash then
-        pdata.cash_earned = (pdata.cash_earned or 0) + eff.bonus_cash
+        State.award_cash(pdata, eff.bonus_cash)
     end
 
     HudBridge.play_sfx_2d('perk_pick', pdata.player)

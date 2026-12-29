@@ -5,6 +5,9 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Economy = require(ROOT .. 'scripts.core.economy')
+local RogueRaid = require(ROOT .. 'scripts.core.rogue_raid')
+local Equipment = require(ROOT .. 'scripts.core.rogue_equipment')
 local Gear                = require(ROOT .. 'configs.armor_and_throwables')
 local Rarity              = require(ROOT .. 'configs.rarity')
 local State               = require(ROOT .. 'scripts.core.state')
@@ -47,21 +50,30 @@ end
 ---@return table? { text, run, enabled }
 local function main_action(p, item, index)
     local kind = item.kind
-    if kind == 'weapon' then
+    if p.rogue and kind == 'accessory' then
+        return { text='装备饰品', run=function()
+            local _, msg = Equipment.wear(p, index)
+            HudBridge.notify(p.player, msg)
+        end }
+    elseif p.rogue and kind == 'armor' then
+        return { text='穿戴护甲', run=function() ArmorSystem.equip_bag(p, index) end }
+    elseif p.rogue and kind == 'trigger_item' then
+        return { text='使用任务道具', closes=true, run=function() RogueRaid.use(p, index) end }
+    elseif kind == 'weapon' then
         return { text = '换到手上', run = function() WeaponSystem.equip_bag(p, index) end }
     elseif kind == 'attachment' then
         return { text = '装到手上的枪', run = function() AttachmentAndClass.attach_from_bag(p, index) end }
     elseif kind == 'fort' then
-        return { text = '就地架设  G', closes = true, run = function() FortificationSystem.deploy_from_bag(p, item.id) end }
+        return { text = '就地架设  G', closes = true, run = function() FortificationSystem.deploy_from_bag(p, item.id, item) end }
     elseif kind == 'gadget' then
         return { text = '使用  U', closes = true, run = function() MapMechanics.use_bag_gadget(p, index) end }
-    elseif kind == 'valuable' then
+    elseif kind == 'valuable' and not p.rogue then
         local full = #p.safe_box >= p.safe_limit
         return { text = full and '安全箱已满' or '放进安全箱', enabled = not full, run = function() InventorySystem.move_to_safe_box(p, index) end }
     elseif item.id == 'bandage' or item.id == 'medkit' then
-        return { text = '使用  H', run = function() InventorySystem.use_medical(p, item.id) end }
+        return { text = '使用  H', run = function() InventorySystem.use_medical(p, item.id, item) end }
     elseif item.id == 'armor_plate' then
-        return { text = '修补护甲  K', run = function() ArmorSystem.use_armor_plate(p) end }
+        return { text = '修补护甲  K', run = function() ArmorSystem.use_armor_plate(p, item) end }
     end
 end
 
@@ -114,7 +126,11 @@ local function build(player)
     end
     local turn = Style.text_button(box, 454, 60, 78, 40, '翻页', 15)
     view.turn, view.nodes.turn = turn, turn.btn
-    Style.label(box, 52, 60, 56, 40, '安全箱', 14, Style.DIM)
+    if State.uses_cash() then
+        Style.label(box, 52, 60, 56, 40, '安全箱', 14, Style.DIM)
+    else
+        Style.label(box, 204, 60, 360, 40, '成功撤离点亮图鉴   -codex 查看', 15, Style.DIM)
+    end
     view.safe = {}
     for i = 1, SAFE_SLOTS do
         local x = 108 + (i - 1) * 54
@@ -154,7 +170,13 @@ local function show_detail(p, view, index)
     view.edge:set_image_color_hex(Style.rarity_hex(info.rarity), 100)
     view.icon.set(info.icon, info.name, info.rarity)
     view.name.set(Style.wrap(info.name, 170, 18, 2))
-    view.sub.set(info.sub .. '   ' .. Style.money(item.value or 0), Style.rarity_hex(info.rarity))
+    local suffix
+    if p.rogue then
+        suffix = Economy.eligible(p,item) and '   交换值 ' .. Economy.calc_value(item) or ''
+    else
+        suffix = '   ' .. Style.money(item.value or 0)
+    end
+    view.sub.set(info.sub .. suffix, Style.rarity_hex(info.rarity))
     view.body.set(Style.wrap(info.desc, 262, 15, 7))
     for i, row in ipairs(view.stats) do
         local stat = info.stats[i]
@@ -185,15 +207,19 @@ function RaidBag.refresh(p)
         RaidBag.close(p)
         return
     end
-    local total, safe = InventorySystem.calc_total_value(p)
     view.title.set(string.format('随身背包  %d / %d', #p.bag, p.bag_limit))
-    view.value.set(string.format('估值 %s   保底 %s', Style.money(total), Style.money(safe)))
+    if p.rogue then
+        view.value.set('饰品 ' .. #p.rogue.accessories .. '/' .. p.rogue.capacity)
+    else
+        local total, safe = InventorySystem.calc_total_value(p)
+        view.value.set(string.format('估值 %s   保底 %s', Style.money(total), Style.money(safe)))
+    end
     local worn = {}
     for slot = 1, 2 do
         local w = p.weapons[slot]
         worn[slot] = w and { { kind = 'weapon', id = w.weapon_id, slot = w }, slot == p.active_slot and '手上' or w.loan and '营地借用' or '备用' } or false
     end
-    worn[3] = p.armor and { { kind = 'armor', id = p.armor.id }, math.floor(p.armor.durability) .. '/' .. math.floor(p.armor.max_durability) } or false
+    worn[3] = p.armor and { { kind = 'armor', id = p.armor.id, mod=p.armor.mod }, math.floor(p.armor.durability) .. '/' .. math.floor(p.armor.max_durability) } or false
     for id, n in y3.util.sortPairs(p.throwables) do
         if n > 0 and Gear.get_throwable(id) and #worn < 6 then worn[#worn + 1] = { { kind = 'throwable', id = id }, '×' .. n } end
     end
@@ -230,8 +256,8 @@ function RaidBag.refresh(p)
         end
     end
     for i, slot in ipairs(view.safe) do
-        local item = p.safe_box[i]
-        slot.back:set_visible(i <= p.safe_limit)
+        local item = not p.rogue and p.safe_box[i]
+        slot.back:set_visible(not p.rogue and i <= p.safe_limit)
         if item then
             local info = ItemInfo.of(item)
             slot.icon.set(info.icon, info.name, info.rarity)

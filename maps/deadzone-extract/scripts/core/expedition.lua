@@ -6,6 +6,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Plan = require(ROOT .. 'scripts.core.evacuation_plan')
 local Config         = require(ROOT .. 'configs.expedition')
 local Zones          = require(ROOT .. 'configs.map_zones')
 local Fortifications = require(ROOT .. 'configs.fortifications')
@@ -66,7 +67,7 @@ function Expedition.route(p)
     for _, id in ipairs(State.current_map_cfg.extraction_ids) do
         local e = Zones.EXTRACTION_POINTS[id]
         report(p, e.name, City.landmark_point(e.point_key),
-            string.format(' ×%.2f，常规需 %d 秒', e.reward_mult, e.prep_seconds + e.hold_seconds))
+            ' ' .. Plan.description(e))
     end
     report(p, '通讯支点', City.landmark_point('comms_hub'), '，接入可呼叫空中支援')
     local rest
@@ -119,10 +120,10 @@ local function claim(site, p)
         local wall = Fortifications.get('wall_riot')
         for _, ally in ipairs(State.get_active_players()) do
             if not Inventory.add_item(ally, { kind = 'fort', id = wall.id, value = wall.value }) then
-                ally.cash_earned = ally.cash_earned + wall.value
+                State.award_cash(ally, wall.value)
             end
         end
-        Hud.broadcast('车队获救！每人获得一堵防爆墙，背包满则折算 $' .. wall.value .. '。')
+        Hud.broadcast(State.uses_cash() and ('车队获救！每人获得一堵防爆墙，背包满则折算 $' .. wall.value .. '。') or '车队获救，已向有背包空位的队员发放防爆墙。')
     end
     site.done = true
     if site.unit then
@@ -225,7 +226,8 @@ function Expedition.start()
     sites = {}
     local pool = {}
     for i = 1, #Config.sites do
-        pool[i] = i
+        local cfg = Config.sites[i]
+        if State.uses_cash() or (not cfg.price and not cfg.cargo) then pool[#pool+1] = i end
     end
     local early = 1
     for _, p in ipairs(State.get_active_players()) do
@@ -233,11 +235,12 @@ function Expedition.start()
         early = math.min(early, intel and intel.early or 1)
     end
     for _, at in ipairs(Config.open_times[State.game_mode_id]) do
+        if #pool==0 then break end
         local cfg = Config.sites[table.remove(pool, math.random(1, #pool))]
         local lm = City.landmark(cfg.landmark)
         sites[#sites + 1] = { cfg = cfg, at = math.floor(at * early), x = lm.x, y = lm.y, point = City.landmark_point(cfg.landmark) }
     end
-    if State.current_map_cfg.rules.require_power_key then
+    if State.current_map_cfg.rules.require_power_key and not State.rogue_raid then
         ZombieAI.spawn_one('tyrant', City.landmark_point('extract_helipad'))
         Hud.broadcast('停机坪有守门暴君，击杀后夺取电源密钥。按 M 查看方位。')
     end

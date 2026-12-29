@@ -9,6 +9,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local State = require(ROOT .. 'scripts.core.state')
 local Rarity          = require(ROOT .. 'configs.rarity')
 local MetaUnlocks     = require(ROOT .. 'configs.meta_unlocks')
 local ArmorAndThrowables = require(ROOT .. 'configs.armor_and_throwables')
@@ -64,6 +65,10 @@ end
 ---@param stash_idx integer
 ---@return boolean
 function StashAndLoadout.bring_item(pdata, stash_idx)
+    if not State.uses_cash() then
+        HudBridge.notify(pdata.player,'肉鸽局无法携带仓库装备。')
+        return false
+    end
     local prof = pdata.profile
     if not prof or not prof.stash_items or not prof.stash_items[stash_idx] then
         HudBridge.notify(pdata.player, '仓库中不存在该编号物品。')
@@ -87,6 +92,7 @@ function StashAndLoadout.bring_item(pdata, stash_idx)
         table.remove(prof.stash_items, stash_idx)
     end
 
+    pdata.withdrawn=true
     ArchiveSystem.save_profile(pdata.player, prof)
     HudBridge.notify(pdata.player, '|cFF4ADE80已从仓库取出出征：|r' .. InventorySystem.describe_item(item))
     return true
@@ -96,6 +102,7 @@ end
 ---@param pdata table
 ---@return integer loaded_count
 function StashAndLoadout.bring_all_forts(pdata)
+    if not State.uses_cash() then return 0 end
     local prof = pdata.profile
     if not prof or not prof.stash_items then
         return 0
@@ -118,6 +125,7 @@ function StashAndLoadout.bring_all_forts(pdata)
     end
     ArchiveSystem.save_profile(pdata.player, prof)
     if loaded > 0 then
+        pdata.withdrawn=true
         HudBridge.notify(pdata.player, string.format(
             '|cFFFACC15【全装总攻就绪！】已一次性从仓库装入 %d 件防爆墙/自动炮台进背包（当前 %d/%d 格）！|r',
             loaded, #pdata.bag, pdata.bag_limit

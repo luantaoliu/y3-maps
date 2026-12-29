@@ -352,8 +352,8 @@ function PlatformStore.request_buy(pdata, sku_id)
     end
     if not cfg.store_key or cfg.store_key <= 0 then
         HudBridge.notify(pdata.player, string.format(
-            '【开发预览】%s（¥%d）尚未绑定 KK 后台 StoreKey，暂不可购买。',
-            cfg.name, cfg.price_rmb
+            '【开发预览】%s（%s）尚未绑定 KK 后台 StoreKey，暂不可购买。',
+            cfg.name, PlatformStoreCfg.price(cfg)
         ))
         return
     end
@@ -377,8 +377,8 @@ function PlatformStore.mock_purchase(pdata, sku_id)
     if PlatformStore.on_store_updated then PlatformStore.on_store_updated(pdata) end
     HudBridge.play_sfx_2d('ui_purchase', pdata.player)
     HudBridge.notify(pdata.player, string.format(
-        '|cFFFACC15【本地模拟充值成功】已激活 %s（¥%d）— %s|r',
-        cfg.name, cfg.price_rmb, cfg.desc
+        '|cFFFACC15【本地模拟充值成功】已激活 %s（%s）— %s|r',
+        cfg.name, PlatformStoreCfg.price(cfg), cfg.desc
     ))
     return true
 end
@@ -390,7 +390,7 @@ function PlatformStore.print_mall(pdata)
     for _, sku_id in ipairs(PlatformStoreCfg.SKU_ORDER) do
         local cfg = PlatformStoreCfg.SKUS[sku_id]
         local owned, cnt = PlatformStore.has_sku(pdata.player, sku_id)
-        local tag = owned and (cfg.kind == 'consumable' and string.format('[持有×%d]', cnt) or '[已拥有]') or string.format('[¥%d]', cfg.price_rmb)
+        local tag = owned and (cfg.kind == 'consumable' and string.format('[持有×%d]', cnt) or '[已拥有]') or '['..PlatformStoreCfg.price(cfg)..']'
         HudBridge.notify(pdata.player, string.format('  %s %s (%s) — %s', tag, cfg.name, cfg.id, cfg.desc))
     end
 end

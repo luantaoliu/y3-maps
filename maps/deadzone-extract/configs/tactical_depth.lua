@@ -10,6 +10,8 @@
     3. 地图专属战术道具（图1诱饵弹、图2油桶陷阱/热成像仪、图3防毒滤芯/生化强心剂）
 ]]
 
+local ROOT = (...):match('^(.*)configs%.') or ''
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
 local TacticalDepth = {}
 
 -- ============================================================================
@@ -219,7 +221,7 @@ function TacticalDepth.get_vault(map_id)
 end
 
 function TacticalDepth.get_attachment(id)
-    return TacticalDepth.ATTACHMENTS[id]
+    return TacticalDepth.ATTACHMENTS[id] or RogueGear.attachments[id]
 end
 
 function TacticalDepth.get_class(id)

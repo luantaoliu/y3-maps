@@ -45,6 +45,8 @@ function HeatSystem.add_heat(point, noise_radius, is_explosion, mult)
     local now = y3.game.current_game_run_time()
     local gain = is_explosion and hcfg.explosion_gain or gunfire_gain(noise_radius, now)
     gain = gain * (mult or 1) * State.current_map_cfg.sensitivity.heat_gain
+    local raid=State.rogue_raid
+    if raid and raid.rules.heat_gain~=nil then gain=gain*raid.rules.heat_gain end
     State.street_heat = math.min(hcfg.max_heat, State.street_heat + gain)
 
     if State.street_heat >= 75 and last_warn_bucket < 75 then

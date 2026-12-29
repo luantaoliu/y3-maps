@@ -7,6 +7,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local RogueGear = require(ROOT .. 'configs.rogue_gear')
 local IDs           = require(ROOT .. 'configs.resolved_ids')
 local Balance       = require(ROOT .. 'configs.game_balance')
 local Zones         = require(ROOT .. 'configs.map_zones')
@@ -24,6 +25,7 @@ local Style         = require(ROOT .. 'scripts.ui.camp_style')
 local ItemInfo      = require(ROOT .. 'scripts.ui.item_info')
 local RaidBag       = require(ROOT .. 'scripts.ui.raid_bag')
 local TacMap        = require(ROOT .. 'scripts.ui.tac_map')
+local Hotkeys       = require(ROOT .. 'scripts.input.hotkeys')
 
 local UI = {}
 
@@ -34,7 +36,7 @@ local FAST = 0.2
 local PLATE = '0E1114'
 local PHASE_HEX = { calm = '8EE0B4', build = 'FFC362', rush = 'FF6A55', relax = '8ED0FF' }
 local ACTIONS = { heal = '治疗中', search = '搜索中', revive = '救援中', deploy = '架设中', armor_plate = '修补护甲', gate = '撬开闸门',
-    hack = '接入通讯', prop = '操作中', safehouse = '关门', supply = '领取补给' }
+    hack = '接入通讯', prop = '操作中', safehouse = '关门', supply = '领取补给', call_extract = '呼叫撤离' }
 local TALLY_ROWS = {
     { 'kills', '击杀感染者', 'ui_skull' }, { 'specials', '击杀特感', 'skill_weakpoint_mark' }, { 'bosses', '击杀暴君', 'ui_medal' }, { 'crates', '搜索物资箱', 'talent_scavenger' },
     { 'forts', '部署工事', 'fort_wall_riot' }, { 'rushes', '守住尸潮', 'talent_fort_mastery' }, { 'safehouses', '抵达安全屋', 'ui_safehouse' }, { 'gates', '打开警报捷径', 'ui_alarm' },
@@ -146,7 +148,18 @@ local function build_center(v, canvas, w, scale)
         v.nodes['perk_' .. i] = btn
     end
     show(cards, false)
-    v.keys = Style.text(canvas, w / 2, 20 * scale, 620, 24, 'Tab 背包      M 地图      F 交互      G 工事      X 撤离', 14, 'C9BBA2', '中')
+    local actions = {
+        { 'Q', '切枪' }, { 'R', '换弹' }, { 'C', '技能' }, { 'F', '交互' },
+        { 'G', '工事' }, { 'X', '撤离' }, { 'TAB', '背包' }, { 'M', '地图' },
+    }
+    local bar = Style.box(canvas, w / 2, 26 * scale, 740, 40)
+    Style.fit(bar, scale)
+    v.action_bar, v.action_keys = bar, actions
+    for i, act in ipairs(actions) do
+        local bx = 46 + (i - 1) * 92
+        local btn = Style.text_button(bar, bx, 20, 86, 34, act[1] .. ' ' .. act[2], 14, 'steel')
+        v.nodes['act_' .. act[1]] = btn.btn
+    end
 end
 
 local function build_results(v, canvas, w, h, scale)
@@ -168,9 +181,12 @@ local function build_results(v, canvas, w, h, scale)
         Style.label(box, x - 18, y, 130, 26, row[2], 16, Style.DIM)
         v.tally[i] = Style.text(box, x + 92, y, 72, 30, '', 22, Style.TEXT, '右')
     end
-    Style.label(box, 800, 606, 360, 28, '带回营地', 20, Style.GOLD)
+    Style.label(box, 800, 606, 360, 28, State.uses_cash() and '带回营地' or '本局战绩', 20, Style.GOLD)
     v.gains = {}
-    for i, row in ipairs({ { 'ui_cash', '营地资金' }, { 'ui_exp', '地图经验' }, { 'ui_bag', '实物入仓' }, { 'material_scrap', '建造材料' } }) do
+    local rewards = State.uses_cash()
+        and { { 'ui_cash', '营地资金' }, { 'ui_exp', '地图经验' }, { 'ui_bag', '实物入仓' }, { 'material_scrap', '建造材料' } }
+        or { { 'ui_medal', '撤离积分' }, { 'ui_exp', '完成事件' }, { 'ui_skull', '击败头目' }, { 'ui_bag', '新增图鉴' } }
+    for i, row in ipairs(rewards) do
         local y = 556 - (i - 1) * 58
         Style.rect(box, 878, y, 516, 52, '26211D')
         Style.icon(box, 650, y, 40).set(row[1], row[2])
@@ -220,6 +236,16 @@ local function mount(p)
             end
         end)
     end
+    for _, act in ipairs(v.action_keys or {}) do
+        local key = act[1]
+        v.nodes['act_' .. key]:add_fast_event('左键-按下', function()
+            local q = State.get_player(pid)
+            if q then
+                Hotkeys.trigger_action(q, key)
+                UI.fast(q)
+            end
+        end)
+    end
     views[pid] = v
 end
 
@@ -253,6 +279,7 @@ function UI.fast(p)
     local fighting = p.alive and not p.extracted and p.hero:is_alive()
     show(v.self, fighting)
     show(v.arms, fighting)
+    show(v.action_bar, fighting)
     if not fighting then
         show(v.act_box, false)
         show(v.tip_box, false)
@@ -269,8 +296,10 @@ function UI.fast(p)
     local w = p.weapons[p.active_slot]
     local cfg = w and Weapons.get(w.weapon_id)
     if cfg then
-        v.gun.set('weapon_' .. w.weapon_id, cfg.cn_name, cfg.rarity)
-        v.gun_name.set(Style.wrap(cfg.cn_name, 216, 17, 1), Style.rarity_hex(cfg.rarity))
+        local unique = RogueGear.unique(w.unique_id)
+        local name, rarity = unique and unique.name or cfg.cn_name, unique and unique.rarity or cfg.rarity
+        v.gun.set('weapon_' .. w.weapon_id, name, rarity)
+        v.gun_name.set(Style.wrap(name, 216, 17, 1), Style.rarity_hex(rarity))
         v.mag.set(p.reloading and '换弹' or tostring(w.mag), not p.reloading and w.mag <= cfg.mag_size * 0.25 and 'FF8A7A' or 'F4E9D2')
         v.reserve.set('/ ' .. (w.unlimited and '不限' or p.ammo[cfg.ammo_type] or 0))
         v.fire.set((p.hold_fire and '已停火  Z 恢复' or '自由开火') .. (p.sneaking and '    潜行中' or ''), p.hold_fire and 'FFC362' or 'D9C7A8')
@@ -298,7 +327,7 @@ function UI.fast(p)
             if perk then
                 card.edge:set_image_color_hex(Style.rarity_hex(perk.rarity), 100)
                 card.name.set(perk.name)
-                card.desc.set(Style.wrap(perk.desc, 240, 15, 4))
+                card.desc.set(Style.wrap(p.rogue and perk.rogue_desc or perk.desc, 240, 15, 4))
             end
         end
     end
@@ -343,7 +372,7 @@ local function refresh_quick(p, v)
     local skill = MetaUnlocks.get_character(p.class_id or 'assault').skill
     local wait = math.max(0, math.ceil((p.skill_ready_at or 0) - now))
     local rows = {
-        { other and ItemInfo.of({ kind = 'weapon', id = other.weapon_id }), other and tostring(other.mag) or '', other == nil },
+        { other and ItemInfo.of({ kind = 'weapon', id = other.weapon_id, slot = other }), other and tostring(other.mag) or '', other == nil },
         { Gear.get_throwable(throw) and ItemInfo.of({ kind = 'throwable', id = throw }), '×' .. count, count == 0 },
         { { icon = 'skill_' .. skill.id, name = skill.name, rarity = 'rare' }, wait > 0 and wait .. 's' or '', wait > 0 },
         { first and ItemInfo.of(first), forts > 0 and '×' .. forts or '', forts == 0 },
@@ -415,7 +444,11 @@ function UI.refresh(p, fields)
     v.name.set(MetaUnlocks.get_character(p.class_id or 'assault').name .. '    P' .. p.player_id)
     face(v.portrait, v, p.class_id or 'assault')
     v.armor_text.set(get('txt_armor_info'))
-    v.bag.set(string.format('背包 %d/%d    赏金 %s', #p.bag, p.bag_limit or 8, Style.money(p.cash_earned or 0)))
+    if p.rogue then
+        v.bag.set(string.format('背包 %d/%d    饰品 %d/%d', #p.bag, p.bag_limit, #p.rogue.accessories, p.rogue.capacity))
+    else
+        v.bag.set(string.format('背包 %d/%d    赏金 %s', #p.bag, p.bag_limit or 8, Style.money(p.cash_earned or 0)))
+    end
     v.hazard.set(get('txt_hazard'))
     refresh_quick(p, v)
     local tip = UI.prompt and UI.prompt(p)
@@ -475,7 +508,7 @@ function UI.results(ready, total)
         if v and not p.left then
             RaidBag.close(p)
             TacMap.close(p)
-            for _, node in ipairs({ v.top, v.self, v.arms, v.act_box, v.tip_box, v.perk_box, v.keys.node, v.mates[1].box, v.mates[2].box, v.mates[3].box }) do
+            for _, node in ipairs({ v.top, v.self, v.arms, v.act_box, v.tip_box, v.perk_box, v.action_bar, v.mates[1].box, v.mates[2].box, v.mates[3].box }) do
                 show(node, false)
             end
             local r, prof = p.result or {}, p.profile
@@ -485,35 +518,47 @@ function UI.results(ready, total)
             for i, row in ipairs(TALLY_ROWS) do
                 v.tally[i].set(tostring(tally[row[1]] or row[1] == 'kills' and p.kills or 0))
             end
-            v.gains[1].set('+' .. Style.money(math.max(0, r.cash or 0)) .. '    余额 ' .. Style.money(prof.cash))
-            v.gains[2].set('+' .. (r.exp or 0))
-            v.gains[3].set((r.items or 0) .. ' 件')
-            local mats = {}
-            for i, n in ipairs(p.extracted and p.salvage or {}) do
-                if n > 0 then mats[#mats + 1] = ExpeditionCfg.materials[i] .. ' ×' .. n end
+            if r.rogue then
+                v.gains[1].set(r.balance and ('+' .. r.points .. '    余额 ' .. r.balance) or '0')
+                v.gains[2].set(tostring(r.events))
+                v.gains[3].set(tostring(r.bosses))
+                v.gains[4].set(tostring(r.discoveries))
+                local names = {}
+                for _, cfg in ipairs(r.unlocks) do names[#names+1] = cfg.name end
+                v.level.set(#names > 0 and table.concat(names, '、') or '本局未解锁新成就')
+                v.level_bar.show(false)
+                v.level_note.set('输入 -codex 查看图鉴与成就')
+            else
+                v.gains[1].set('+' .. Style.money(math.max(0, r.cash or 0)) .. '    余额 ' .. Style.money(prof.cash))
+                v.gains[2].set('+' .. (r.exp or 0))
+                v.gains[3].set((r.items or 0) .. ' 件')
+                local mats = {}
+                for i, n in ipairs(p.extracted and p.salvage or {}) do
+                    if n > 0 then mats[#mats + 1] = ExpeditionCfg.materials[i] .. ' ×' .. n end
+                end
+                v.gains[4].set(#mats > 0 and table.concat(mats, '  ') or '无')
+                local exp = prof.map_exp or 0
+                local level, title = ModesAndPerks.calc_map_level(exp)
+                local floor, goal = level_span(exp)
+                local before = ModesAndPerks.calc_map_level(r.old_exp or exp)
+                v.level.set(string.format('Lv.%d  %s%s', level, title, level > before and '    升级了！' or ''))
+                v.level_bar.set(goal and (exp - floor) / (goal - floor) or 1)
+                v.level_note.set(goal and '下一级还差 ' .. goal - exp .. ' 经验' or '已满级')
             end
-            v.gains[4].set(#mats > 0 and table.concat(mats, '  ') or '无')
-            local exp = prof.map_exp or 0
-            local level, title = ModesAndPerks.calc_map_level(exp)
-            local floor, goal = level_span(exp)
-            local before = ModesAndPerks.calc_map_level(r.old_exp or exp)
-            v.level.set(string.format('Lv.%d  %s%s', level, title, level > before and '    升级了！' or ''))
-            v.level_bar.set(goal and (exp - floor) / (goal - floor) or 1)
-            v.level_note.set(goal and '下一级还差 ' .. goal - exp .. ' 经验' or '已满级')
             local row = 0
             for id, mate in y3.util.sortPairs(State.players) do
                 row = row + 1
                 local slot = v.squad[row]
                 if slot then
                     slot.name.set('P' .. id .. '  ' .. MetaUnlocks.get_character(mate.class_id or 'assault').name)
-                    slot.info.set(string.format('%s    击杀 %d    %s', mate.extracted and '已撤离' or mate.left and '已离队' or '未撤出', mate.kills or 0, Style.money(mate.result and math.max(0, mate.result.cash) or 0)),
+                    slot.info.set(string.format('%s    击杀 %d    %s', mate.extracted and '已撤离' or mate.left and '已离队' or '未撤出', mate.kills or 0, r.rogue and ('事件 ' .. (mate.result and mate.result.events or 0)) or Style.money(mate.result and math.max(0, mate.result.cash) or 0)),
                         mate.extracted and Style.GOOD or Style.BAD)
                 end
             end
             local record = State.game_mode_id == 'endless_hold' and '无尽最高 ' .. (prof.best_endless_wave or 0) .. ' 波'
                 or '本图累计撤离 ' .. ((prof.map_extracts or {})[tostring(State.current_map_id)] or 0) .. ' 次'
             v.notes.set(record .. ((r.claimable or 0) > 0 and '    有 ' .. r.claimable .. ' 项任务奖励，回营地领取' or ''))
-            v.status.set(string.format('%s    %s    返回营地 %d/%d', r.saved and '档案已写入' or '保存未确认，请检查存档设置',
+            v.status.set(string.format('%s    %s    返回营地 %d/%d', r.rogue and not p.extracted and '本局无保底' or r.saved and '档案已写入' or '保存未确认，请检查存档设置',
                 p.return_ready and '已确认，等待队友' or '全员确认后重开', ready, total))
             show(v.box, true)
         end

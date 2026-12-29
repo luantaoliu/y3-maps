@@ -6,6 +6,7 @@ local Lobby = require(ROOT .. 'scripts.ui.lobby_ui')
 local UI = require(ROOT .. 'scripts.ui.raid_ui')
 local Archive = require(ROOT .. 'scripts.meta.archive_system')
 local Rescue = require(ROOT .. 'scripts.core.squad_rescue')
+local Settlement = require(ROOT .. 'scripts.core.raid_settlement')
 local Session = {}
 local restarting = false
 
@@ -87,7 +88,7 @@ local function leave(p)
         roster()
     elseif p.alive and not p.extracted then
         p.alive, p.downed = false, false
-        Archive.settle_player(p,false,1)
+        Settlement.settle_player(p,false,1)
         if p.hero and p.hero:is_alive() then p.hero:remove() end
         Rescue.check_match_end()
     end

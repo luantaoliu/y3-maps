@@ -92,6 +92,14 @@ LootAndContracts.THEMES = {
         gadget = 1.7, red = 1.5, extras = { { 'medkit', 250 }, { 'armor_plate', 200 } } },
 }
 
+-- 边缘补给点在常规军械柜掉落之外，额外抽一件保底战利品。第二列为相对权重。
+LootAndContracts.CACHE_REWARDS = {
+    [1] = { { 'medical_serum', 50 }, { 'gold_watch', 50 } },
+    [2] = { { 'sat_phone', 60 }, { 'gpu_module', 40 } },
+    [3] = { { 'gpu_module', 75 }, { 'gold_bar_case', 25 } },
+    [4] = { { 'cipher_drive', 50 }, { 'perfect_serum', 50 } },
+}
+
 -- 出货通用规则
 LootAndContracts.RULES = {
     ammo_weights = {

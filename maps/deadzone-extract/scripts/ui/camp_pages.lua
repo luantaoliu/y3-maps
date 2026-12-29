@@ -636,9 +636,9 @@ PAGES.mall = {
                 local short = strip_note(sku.name):gsub(' & .*', ''):gsub('^角色直购：', ''):gsub(' %(.-%)$', '')
                 list[#list + 1] = {
                     id = id, icon = icon, name = short, rarity = sku.module and 'epic' or 'legendary',
-                    tag = owned and (sku.kind == 'consumable' and '持有 ' .. count or '已拥有') or '¥' .. sku.price_rmb, tone = owned and 'gold' or 'warn', mark = owned and 'check' or nil,
+                    tag = owned and (sku.kind == 'consumable' and '持有 ' .. count or '已拥有') or StoreCfg.price(sku), tone = owned and 'gold' or 'warn', mark = owned and 'check' or nil,
                     detail = function()
-                        return { title = short, sub = ({ permanent = '永久', time_limited = '限时', consumable = '消耗品' })[sku.kind] .. ' · ¥' .. sku.price_rmb, rarity = 'legendary', icon = icon, desc = sku.desc,
+                        return { title = short, sub = ({ permanent = '永久', time_limited = '限时', consumable = '消耗品' })[sku.kind] .. ' · ' .. StoreCfg.price(sku), rarity = 'legendary', icon = icon, desc = sku.desc,
                             actions = { { text = owned and sku.kind ~= 'consumable' and '已拥有' or listed and '前往购买' or '暂未上架', enabled = listed and (not owned or sku.kind == 'consumable'),
                                 run = function() PlatformStore.request_buy(p, id) end } } }
                     end,

@@ -644,6 +644,24 @@ def run_icons(project, editor, dry_run=False):
 
 # ---- 场景 -------------------------------------------------------------
 
+PLANS = {"bayfront": 582950, "ridge": 582951}
+
+
+def mountain_lua(pack):
+    # validate_layout 已限制行字符、地标名和坐标。只输出白名单字段。
+    layout = pack["layout"]
+    count = layout.get("cache_count", len(layout.get("caches", [])))
+    points = layout.get("caches", [])
+    tiers = layout.get("cache_tiers", [2]*len(points))
+    caches = ",".join(f"{{{x},{z},{tier}}}" for (x,z),tier in zip(points,tiers))
+    rows = ",\n".join(f"'{row}'" for row in layout["rows"])
+    sites = ",".join(f"{{'{key}',{x},{z}}}" for key,x,z in layout["sites"])
+    gates = ",".join("{" + ",".join(map(str,line)) + "}" for line in layout["gates"])
+    return (f"return {{ map = 1, seed = {pack['seed']}, plan = 'mountain', "
+            f"extraction_count = {int(layout['extraction_count'])}, rows = {{\n{rows}\n}}, "
+            f"cache_count = {count}, sites = {{ {sites} }}, gates = {{ {gates} }}, caches = {{ {caches} }} }}\n")
+
+
 def load_pack(path):
     path = Path(os.path.abspath(path))
     try:
@@ -677,6 +695,31 @@ def load_pack(path):
 
     if not isinstance(pack, dict):
         fail("最外层", "要一个对象")
+    plan = pack.get("plan")
+    grid, layout = 65, None
+    if plan == "mountain":
+        from generate_map import Settings, validate_layout
+        try:
+            settings = Settings(**pack["settings"])
+            grid, layout = settings.grid, pack["layout"]
+            if (pack.get("grid") != grid or pack.get("map") != 1 or pack.get("tag") != "dz_city"
+                    or pack.get("seed") != settings.seed or not listed("items")):
+                fail("settings", "山地规格与场景不一致")
+            validate_layout(layout, settings)
+        except (KeyError, TypeError, ValueError, IndexError) as error:
+            fail("layout", f"山地玩法数据无效 {error}")
+    elif plan is not None and (not isinstance(plan, str) or plan not in PLANS
+                             or pack.get("map") != 1 or pack.get("seed") != PLANS[plan]):
+        fail("plan", "固定场景名、地图或种子不匹配")
+    heights = listed("heights")
+    if plan == "mountain":
+        if len(heights)!=grid*grid or any(type(v)!=int or not 0<=v<=10000 for v in heights):
+            fail("heights", "高度数量或取值超出范围")
+    elif plan == "ridge":
+        if len(heights) != 65*65 or any(type(v) is not int or abs(v) > 3000 for v in heights):
+            fail("heights", "雾松岭要求 65×65 个高度值，单位厘米")
+    elif heights:
+        fail("heights", "仅雾松岭场景允许写入山地高度")
     tag = pack.get("tag")
     # 清理旧摆件全靠这个前缀，空的会误删。
     if not isinstance(tag, str) or not re.fullmatch(r"\w[\w-]*", tag):
@@ -702,11 +745,14 @@ def load_pack(path):
         ground.append({**cell, "x": whole(cell.get("x"), f"{where} x"), "z": whole(cell.get("z"), f"{where} z"),
                        "texture_type": whole(cell.get("texture_type"), f"{where} texture_type", 1),
                        "radius": whole(cell.get("radius", 1), f"{where} radius", 1)})
+    if plan == "mountain" and (len(ground)!=grid*grid or any(
+            (c["x"],c["z"],c["radius"]) != (*divmod(i, grid),1) for i,c in enumerate(ground))):
+        fail("ground", "需要完整的逐点地表")
     textures = {whole(value, "textures", 1) for value in listed("textures")} | {cell["texture_type"] for cell in ground}
     if len(textures) > TEXTURE_LIMIT:
         fail("textures", f"用了 {len(textures)} 种纹理，编辑器最多 {TEXTURE_LIMIT} 种")
-    return {"path": path, "tag": tag, "map": whole(pack.get("map"), "map", 1), "seed": whole(pack.get("seed"), "seed"),
-            "items": items, "ground": ground, "textures": sorted(textures)}
+    return {"path": path, "tag": tag, "plan": plan, "grid": grid, "layout": layout, "map": whole(pack.get("map"), "map", 1), "seed": whole(pack.get("seed"), "seed"),
+            "items": items, "ground": ground, "textures": sorted(textures), "heights": heights}
 
 
 def batches(values, size):
@@ -744,6 +790,9 @@ class SceneImport:
 
     def check_bounds(self):
         width, height = dig(self.editor.info, "width"), dig(self.editor.info, "height")
+        n = self.pack["grid"]
+        if self.pack.get("plan") and (width, height) != (n, n):
+            raise Failure(f"场景需要 {n}×{n} 格点，地图尺寸不匹配，未修改场景")
         if not isinstance(width, int) or not isinstance(height, int):
             print("注意：编辑器没给出地图尺寸，跳过越界检查。")
             return
@@ -754,15 +803,41 @@ class SceneImport:
         if bad:
             raise Failure(f"有 {len(bad)} 处在地图外（地图 {width}×{height} 格点）：{'、'.join(bad[:5])}。没有做任何改动。")
 
-    def send(self, tool, key, values, size, unit):
+    def send(self, tool, key, values, size, unit, checkpoint=0):
         for done, batch in enumerate(batches(values, size)):
             self.part = f"{done * size}/{len(values)} {unit}"
             _, payload = self.editor.client.call(tool, {key: batch})
             for field, value in payload.items() if isinstance(payload, dict) else ():
                 if value and re.search("invalid|fail|error|warn|missing", field, re.I):
                     print(f"注意：{tool} 提示 {field}：{json.dumps(value, ensure_ascii=False)[:200]}")
+            if checkpoint and done > 0 and (done + 1) % checkpoint == 0:
+                self.editor.client.save()
         self.part = f"{len(values)}/{len(values)} {unit}"
         return f"{len(values)} {unit}"
+
+    def elevation(self):
+        # 绝对高度必须逐格无损写入（Y3 的 detail_height 不按 radius 铺平相邻格，跳格会产生尖刺）。
+        n = self.pack["grid"]
+        values = self.pack["heights"] or [0] * (n*n)
+        cells = [dict(x=i//n, z=i%n, radius=1, detail_height=v) for i,v in enumerate(values)]
+        self.send("terrain_hill_flat_block", "cells", cells, 400, "个格点", checkpoint=25 if len(cells) > 10000 else 0)
+        for batch in batches(cells, 500):
+            ask = [{"x": v["x"], "z": v["z"]} for v in batch]
+            _, actual = self.editor.client.call("terrain_get_block", {"cells": ask})
+            if not isinstance(actual, list) or len(actual) != len(batch) or any(
+                not isinstance(a, dict) or any(a.get(k) != b[k] for k in ("x", "z", "detail_height"))
+                for a,b in zip(actual, batch)
+            ):
+                raise ToolError("地形回读不一致，停止摆放")
+        return f"{len(cells)} 个格点一致"
+
+    def placement_items(self):
+        items = self.pack["items"]
+        if not self.pack.get("plan"):
+            return items
+        # 实测当前 Y3 的 add_decoration 将 yaw_deg 原样传给弧度旋转。
+        # 场景源数据仍用度数，旧场景包继续沿用原先的接口行为。
+        return [{**item, "yaw_deg": math.radians(item["yaw_deg"])} for item in items]
 
     def textures(self):
         wanted = self.pack["textures"]
@@ -825,7 +900,11 @@ class SceneImport:
         return "完成"
 
     def bake(self):
-        write_file(self.project.baked, f"return {{ map = {self.pack['map']}, seed = {self.pack['seed']} }}\n")
+        plan = f", plan = '{self.pack['plan']}'" if self.pack.get("plan") else ""
+        if self.pack["plan"] == "mountain":
+            write_file(self.project.baked, mountain_lua(self.pack))
+            return f"山地，种子 {self.pack['seed']}"
+        write_file(self.project.baked, f"return {{ map = {self.pack['map']}, seed = {self.pack['seed']}{plan} }}\n")
         return f"图 {self.pack['map']}，种子 {self.pack['seed']}"
 
     def report(self, title, error, done, left):
@@ -858,6 +937,19 @@ class SceneImport:
         self.project.guard()
         if not dry_run:
             self.project.need_scripts()
+            if pack.get("plan"):
+                required = [f"configs/{pack['plan']}.lua", "scripts/core/city.lua"]
+                if pack["plan"] == "mountain":
+                    required = ["configs/ridge.lua", "scripts/core/city.lua", "scripts/main.lua",
+                                "scripts/core/time_director.lua", "scripts/core/loot_system.lua",
+                                "scripts/core/airdrop_and_crates.lua", "scripts/core/loot_roller.lua",
+                                "configs/loot_and_contracts.lua"]
+                if pack["plan"] == "ridge":
+                    required.append("configs/ridge_data.lua")
+                for rel in required:
+                    installed = self.project.package / rel
+                    if not installed.is_file() or installed.read_bytes() != (packager.MAP_ROOT / rel).read_bytes():
+                        raise Failure(f"固定场景需要先更新脚本 {rel}，未修改场景")
         try:
             self.editor.open()
         except EditorOffline as error:
@@ -875,9 +967,12 @@ class SceneImport:
         if dry_run:
             return
         steps = [("准备纹理", self.textures), ("下载模型", self.models), ("清掉旧摆件", self.clear),
-                 ("摆放新摆件", lambda: self.send("add_decoration", "items", pack["items"], ADD_BATCH, "个")),
+                 ("摆放新摆件", lambda: self.send("add_decoration", "items", self.placement_items(), ADD_BATCH, "个")),
                  ("刷地面", lambda: self.send("terrain_draw_texture_block", "cells", pack["ground"], GROUND_BATCH, "笔")),
                  ("回读核对", self.verify), ("保存", self.save), ("写 baked_city.lua", self.bake)]
+        previous = self.project.baked.read_text(encoding="utf-8") if self.project.baked.is_file() else ""
+        if pack.get("heights") or (pack.get("plan") == "bayfront" and any(t in previous for t in ("'ridge'", "'mountain'"))):
+            steps.insert(3, ("地形高度", self.elevation))
         done = []
         for index, (title, step) in enumerate(steps):
             self.part = ""
@@ -905,7 +1000,7 @@ def cmd_check(args, project):
     plan = IconPlan(project)
     print(f"图标：共 {plan.total} 张，已有编号 {len(plan.kept)}，工程里已登记可沿用 {len(plan.reused)}，待导入 {len(plan.todo)}")
     baked = project.baked.read_text(encoding="utf-8").strip() if project.baked.is_file() else "还没有导入"
-    print(f"场景：{baked}")
+    print(f"场景：{baked.splitlines()[0]}")
     import y3_assets as assets
     assets.ObjectPlan(project).summary()
     if project.configs.is_dir():

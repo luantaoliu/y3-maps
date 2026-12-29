@@ -39,7 +39,34 @@ function City.generate(map_cfg, seed)
     City.map_cfg = map_cfg
     City.baked = baked_city()
     local styles = City.baked and MapsRoster.get(City.baked.map).skeletons or map_cfg.skeletons
-    City.layout = Generator.generate(CityBlocks, City.baked and City.baked.seed or seed, styles)
+    if City.baked and City.baked.plan then
+        local plan
+        if City.baked.plan == 'mountain' then
+            local ridge = require(ROOT .. 'configs.ridge')
+            local seeds = require(ROOT .. 'scripts.core.seeds')
+            plan = {seed = City.baked.seed, generate = function()
+                return ridge.generate(City.baked, seeds.loot_stream('forest_caches'))
+            end}
+            -- 只限制本局可用出口，保留战区原本的解锁条件和最高级撤离点。
+            local current = {}
+            for k, v in y3.util.sortPairs(map_cfg) do current[k] = v end
+            current.extraction_ids = {}
+            for _, id in ipairs(map_cfg.extraction_ids) do
+                if id > 4 - City.baked.extraction_count then
+                    table.insert(current.extraction_ids, id)
+                end
+            end
+            map_cfg, City.map_cfg = current, current
+        elseif City.baked.plan == 'ridge' then
+            plan = require(ROOT .. 'configs.ridge')
+        elseif City.baked.plan == 'bayfront' then
+            plan = require(ROOT .. 'configs.bayfront')
+        end
+        assert(plan and City.baked.map == 1 and City.baked.seed == plan.seed, '固定场景包与脚本版本不一致')
+        City.layout = plan.generate()
+    else
+        City.layout = Generator.generate(CityBlocks, City.baked and City.baked.seed or seed, styles)
+    end
     City.steps = nil
     local rules, hotspots, reactive = StreetProps.rules, {}, {}
     for _, entry in ipairs(map_cfg.props.pool) do
@@ -228,7 +255,7 @@ function City.pick_crates(rng, per_zone)
         local zone = City.map_cfg.risk[a.district]
         local key = a.hidden and 'hidden' or zone
         pools[key] = pools[key] or {}
-        table.insert(pools[key], { x = a.x, y = a.y, zone = zone, district = a.district, theme = a.theme, hidden = a.hidden })
+        table.insert(pools[key], { x = a.x, y = a.y, zone = zone, loot_zone = a.loot_zone, cache_tier = a.cache_tier, district = a.district, theme = a.theme, hidden = a.hidden })
     end
     local out = {}
     for _, zone in ipairs(City.map_cfg.zones_enabled) do
@@ -237,7 +264,7 @@ function City.pick_crates(rng, per_zone)
             out[#out + 1] = pool[i]
         end
     end
-    -- 炸开墙才能进的密室一律有箱
+    -- 密室和偏远补给点固定有箱
     for _, a in ipairs(pools.hidden or {}) do
         out[#out + 1] = a
     end

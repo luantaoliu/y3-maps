@@ -9,6 +9,15 @@
 ]]
 
 local opts = ...
+if opts.ridge then
+    package.preload['configs.baked_city'] = function()
+        return { map = 1, seed = require('configs.ridge').seed, plan = 'ridge' }
+    end
+elseif opts.bayfront then
+    package.preload['configs.baked_city'] = function()
+        return { map = 1, seed = require('configs.bayfront').seed, plan = 'bayfront' }
+    end
+end
 math.randomseed(opts.seed)
 
 local Mock = require('tools.y3_mock')
@@ -22,11 +31,19 @@ local State = require('scripts.core.state')
 local City = require('scripts.core.city')
 M.start()
 for _, p in Mock.sorted(State.players) do
-    p.profile.map_extracts = { ['1'] = 9, ['2'] = 9, ['3'] = 9 }
-    p.profile.cash = 90000
+    if not opts.rogue or opts.map ~= 1 then
+        p.profile.map_extracts = { ['1'] = 9, ['2'] = 9, ['3'] = 9 }
+    end
+    if not opts.rogue then p.profile.cash = 90000 end
 end
 M.chat('-map ' .. opts.map)
 M.chat('-mode ' .. opts.mode)
+if opts.rogue then
+    assert(not opts.tough and not opts.chaos)
+    M.chat('-rogue')
+    M.chat('-seed ' .. opts.seed)
+    M.chat('-lock_loot')
+end
 if opts.chaos then
     for i = 1, opts.players do
         for _, item in ipairs({ 'laser_beacon_drop', 'adrenaline_shot', 'insulated_liner', 'lowlight_sense', 'emergency_turret_drop' }) do
@@ -89,9 +106,10 @@ local function chaos(p, sec)
 end
 
 local bot = require('tools.raid_bot').new(M, {
-    mode = opts.mode, extract_after = opts.extract_after or 200, extraction_id = opts.exit, chaos = opts.chaos and chaos or nil,
+    event_at=opts.event_at, mode = opts.mode, extract_after = opts.extract_after or 200, extraction_id = opts.exit, chaos = opts.chaos and chaos or nil,
 })
-local peak, limit = 0, 18 * 60 * 2 -- 每步半秒
+local stages, backup = {}, 0
+local peak, limit = 0, (State.deadline()+10)*2 -- 每步半秒
 for step = 1, limit do
     if opts.tough then
         for _, p in ipairs(State.get_active_players()) do
@@ -101,6 +119,18 @@ for step = 1, limit do
     M.advance(0.5)
     if State.ended then
         break
+    end
+    if opts.rogue then
+        local p,ext=State.players[1],State.extraction
+        local gun=p.weapons[p.active_slot]
+        if gun.unlimited then backup=backup+0.5 end
+        local stage=ext.active and ext.stage or '探索'
+        if stage~=stages.last or step%120==0 then
+            stages.last=stage
+            stages[#stages+1]=string.format('%ds %s HP%.0f %s %d+%d 击杀%d 事件%d',
+                step/2//1,stage,p.hero.hp,gun.unique_id or gun.weapon_id,gun.mag,
+                p.ammo[require('configs.weapons').get(gun.weapon_id).ammo_type] or 0,p.kills,p.rogue.run.events)
+        end
     end
     bot(step / 2)
     peak = math.max(peak, State.count_alive_zombies())
@@ -115,7 +145,7 @@ for step = 1, limit do
 end
 if not State.ended then
     local ext, p = State.extraction, State.players[1]
-    error(string.format('十八分钟内没有结束：阶段 %s 剩 %s 秒，加守 %s，在场 %d 只，P1 位置 (%.0f, %.0f)，最后提示：%s',
+    error(string.format('截止时间内没有结束：阶段 %s 剩 %s 秒，加守 %s，在场 %d 只，P1 位置 (%.0f, %.0f)，最后提示：%s',
         ext.stage, tostring(ext.stage_left_sec), tostring(ext.extra), State.count_alive_zombies(),
         p.hero.pt.x, p.hero.pt.y, M.messages[#M.messages][2]))
 end
@@ -131,6 +161,14 @@ end
 local extracted, kills = 0, 0
 for _, p in Mock.sorted(State.players) do
     assert(p.settled, '有玩家没有结算')
+    if opts.rogue then
+        assert(p.result.rogue and p.result.cash==0)
+        if p.extracted then
+            assert(p.result.points>0 and p.result.saved and p.profile.roguelike.points==p.result.points)
+        else
+            assert(p.result.points==0 and p.result.discoveries==0)
+        end
+    end
     extracted = extracted + (p.extracted and 1 or 0)
     kills = kills + p.kills
 end
@@ -139,5 +177,15 @@ if opts.tough then
 end
 if opts.assets == 'zero' then
     assert(M.sounds + M.particles + M.projectiles + M.destructibles == 0, '资源编号为 0 仍然创建了表现')
+end
+if opts.rogue then
+    if opts.metrics then
+        return {seconds=State.elapsed_sec,kills=kills,peak=peak,extracted=extracted,
+            trace=table.concat(stages,' / '),backup=backup,points=State.players[1].result.points,
+            events=State.players[1].result.events}
+    end
+    local r=State.players[1].profile.roguelike
+    return table.concat(stages,' / ')..string.format(' 备用枪%.1fs 积分%d ',backup,r and r.points or 0)..
+        string.format('%.0f 秒，撤离 %d/%d，击杀 %d，同屏峰值 %d', State.elapsed_sec,extracted,opts.players,kills,peak)
 end
 return string.format('%.0f 秒，撤离 %d/%d，击杀 %d，同屏峰值 %d', M.clock, extracted, opts.players, kills, peak)

@@ -26,6 +26,8 @@ SPECS = ("world_spec.lua", "gameplay_spec.lua")
 
 # 整局浸泡：三座城市 × 各种人数、素材绑定情况，外加无尽、闪电和乱按
 SOAKS = [
+    dict(map=1, mode="standard", players=2, seed=21, tough=True, exit=4, assets="bound", ridge=True),
+    dict(map=1, mode="standard", players=2, seed=17, tough=True, exit=1, assets="bound", bayfront=True),
     dict(map=1, mode="standard", players=1, seed=1, tough=True, exit=1),
     dict(map=1, mode="standard", players=4, seed=2, tough=True, exit=3, assets="bound"),
     dict(map=2, mode="standard", players=3, seed=3, tough=True, exit=2, assets="zero"),
@@ -186,7 +188,7 @@ def label(job):
     if kind != "soak":
         return arg
     flags = [f"图{arg['map']}", arg["mode"], f"{arg['players']}人", {"zero": "素材全空", "bound": "素材全绑"}.get(arg.get("assets"), "当前绑定")]
-    flags += [text for key, text in (("tough", "走完流程"), ("chaos", "乱按"), ("ui", "带界面")) if arg.get(key)]
+    flags += [text for key, text in (("ridge", "雾松岭"), ("bayfront", "海关大道"), ("tough", "走完流程"), ("chaos", "乱按"), ("ui", "带界面")) if arg.get(key)]
     return "整局浸泡 " + " ".join(flags)
 
 

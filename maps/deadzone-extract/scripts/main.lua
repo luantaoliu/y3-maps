@@ -7,6 +7,7 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Growth = require(ROOT .. 'scripts.meta.rogue_growth')
 local Balance             = require(ROOT .. 'configs.game_balance')
 local MapsRoster          = require(ROOT .. 'configs.maps_roster')
 local ModesAndPerks       = require(ROOT .. 'configs.modes_and_perks')
@@ -289,6 +290,8 @@ function Main.build_world(map_id)
     Seeds.roll()
     Assets.map_id = map_id
     City.generate(map_cfg, Seeds.terrain)
+    map_cfg = City.map_cfg
+    State.current_map_cfg = map_cfg
     WorldSim.create()
     City.build()
     StreetProps.spawn_all()
@@ -301,9 +304,10 @@ local function deploy_squad()
     for idx, pdata in ipairs(State.get_active_players()) do
         -- 避难所不大，两两一排站开
         pdata.hero:set_point(City.open_point(entry.x + (idx - 1) % 2 * SQUAD_GAP, entry.y + (idx - 1) // 2 * SQUAD_GAP))
+        if not State.uses_cash() then Growth.prepare(pdata,WeaponSystem,ArmorSystem) end
         WorldSim.enlist_player(pdata)
         Wardrobe.dress(pdata)
-        Base.supply(pdata)
+        if State.uses_cash() then Base.supply(pdata) end
         AttachmentAndClass.grant_class_starter_kit(pdata)
         if Tuning.flag(pdata, 'full_start_ammo') then
             for slot = 1, 2 do

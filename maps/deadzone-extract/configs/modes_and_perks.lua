@@ -188,6 +188,7 @@ ModesAndPerks.PERKS = {
     emergency_air_support = {
         id = 'emergency_air_support', name = '紧急炮台空投', rarity = 'epic',
         desc = '立刻空投 1 座【蓝】轻型机枪炮台进背包，全队获得 $1,500 赏金。',
+        rogue_desc = '立刻获得一座轻型机枪炮台。',
         effect = { grant_fort = 'turret_mg', bonus_cash = 1500 },
     },
 }

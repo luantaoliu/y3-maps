@@ -1,0 +1,24 @@
+return {
+    score={clears=200,events=60,hidden=120,bosses=250,discoveries={epic=30,legendary=60,red=120}},
+    difficulty={[1]=1,[2]=1.35,[3]=1.8},
+    starters={
+        {id='glock19',name='老式手枪',cost=0},
+        {id='remington870',name='民用泵动霰弹枪',cost=300},
+        {id='ump45',name='制式冲锋枪',cost=500},
+        {id='akm',name='警用卡宾枪',cost=800},
+        {id='usps_tactical',name='战术连发手枪',cost=1100,attachments={optic='iron_sight'}},
+    },
+    default_role='assault',
+    roles={
+        assault={name='突击手',cost=0,skill='reload',levels={0.03,0.06,0.10}},
+        engineer={name='工兵',cost=800,skill='engineering',levels={0.05,0.10,0.15}},
+        marksman={name='神枪手',cost=1200,skill='weakness',levels={0.03,0.06,0.09}},
+        medic={name='军医',cost=1000,skill='rescue',levels={0.08,0.15,0.22}},
+    },
+    training={200,400,700},
+    exploration={clue=0.15,search=0.10},
+    pack='field_pack',
+    bag_slots=10,
+    supplies={{kind='consumable',id='bandage'},{kind='consumable',id='bandage'},{kind='fort',id='wall_riot'}},
+    armor='police_vest',
+}

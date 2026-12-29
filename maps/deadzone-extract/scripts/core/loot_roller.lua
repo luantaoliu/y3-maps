@@ -174,7 +174,7 @@ function LootRoller.roll(rng, zone_id, theme_id, ctx)
         drops[#drops + 1] = { kind = 'attachment', id = acfg.id, value = acfg.value }
     end
 
-    if hit(rng, ztbl.red_chance * ctx.red_mult * ctx.luck * (theme.red or 1) * (1 + pity * RULES.pity_red)) then
+    if not ctx.equipment_only and hit(rng, ztbl.red_chance * ctx.red_mult * ctx.luck * (theme.red or 1) * (1 + pity * RULES.pity_red)) then
         local vcfg = LootAndContracts.VALUABLES[rng:pick(RED_ITEMS)]
         drops[#drops + 1] = { kind = 'valuable', id = vcfg.id, value = math.floor(vcfg.value * ctx.value_mult), high = true, red = true }
         return drops, true
@@ -185,7 +185,7 @@ function LootRoller.roll(rng, zone_id, theme_id, ctx)
         { 'weapon', math.floor(ztbl.weapon_chance * theme.weapon * 1000) },
         { 'fort',   math.floor(ztbl.fort_chance * theme.fort * 1000) },
         { 'armor',  math.floor(slice * theme.armor * 1000) },
-        { 'goods',  math.floor((1 - ztbl.weapon_chance - ztbl.fort_chance - slice) * theme.goods * 1000) },
+        { 'goods',  ctx.equipment_only and 0 or math.floor((1 - ztbl.weapon_chance - ztbl.fort_chance - slice) * theme.goods * 1000) },
     })
     local main = MAIN[kind](rng, ctx, ztbl, tier)
     drops[#drops + 1] = main
@@ -199,6 +199,25 @@ function LootRoller.roll(rng, zone_id, theme_id, ctx)
         end
     end
     return drops, main.high or false
+end
+
+---普通箱沿用原有随机流。边缘奖励优先入包，避免只剩一格时被普通物资挤掉。
+function LootRoller.roll_box(box, ctx)
+    local drops, high = LootRoller.roll(box.rng, box.loot_zone or box.zone_id, box.theme, ctx)
+    if ctx.equipment_only or not box.cache_tier then return drops, high end
+    local pool = assert(LootAndContracts.CACHE_REWARDS[box.cache_tier])
+    local item = LootAndContracts.VALUABLES[box.rng:fork('cache_bonus'):weighted(pool)]
+    local bonus = { kind = 'valuable', id = item.id, value = math.floor(item.value * ctx.value_mult),
+        high = item.value >= RULES.high_value, red = item.rarity == 'red_loot' }
+    -- 常规抽到大红时先保留大红。
+    table.insert(drops, 1, bonus)
+    for i, drop in ipairs(drops) do
+        if drop.red then
+            table.insert(drops, 1, table.remove(drops, i))
+            break
+        end
+    end
+    return drops, high or bonus.high
 end
 
 return LootRoller

@@ -7,11 +7,12 @@
 ]]
 
 local ROOT = (...):match('^(.*)scripts%.') or ''
+local Effects = require(ROOT .. 'scripts.core.rogue_effects')
 local GameBalance   = require(ROOT .. 'configs.game_balance')
 local State         = require(ROOT .. 'scripts.core.state')
 local EventBus      = require(ROOT .. 'scripts.core.event_bus')
 local HudBridge     = require(ROOT .. 'scripts.ui.hud_bridge')
-local ArchiveSystem = require(ROOT .. 'scripts.meta.archive_system')
+local Settlement = require(ROOT .. 'scripts.core.raid_settlement')
 
 local WeaponSystem = require(ROOT .. 'scripts.core.weapon_system')
 local Tuning       = require(ROOT .. 'scripts.core.tuning')
@@ -42,6 +43,7 @@ function SquadRescue.check_match_end()
         local victory = extracted_cnt > 0
         HudBridge.broadcast(victory
             and string.format('|cFF4ADE80【行动结束】共 %d 名幸存者成功撤离！|r', extracted_cnt)
+            or State.rogue_raid and '【全队阵亡】本次行动失败，积分为零。'
             or '|cFFEF4444【全队阵亡】本次行动失败，安全箱物资已自动结算至营地仓库。|r'
         )
         HudBridge.broadcast(string.format('%s · %s。整备期输入 -seed %d 可重玩这座城市。',
@@ -58,14 +60,14 @@ local function confirm_player_death(pdata)
     pdata.downed = false
     pdata.alive  = false
     local death_pt = (pdata.hero and pdata.hero:is_alive()) and pdata.hero:get_point() or nil
-    ArchiveSystem.settle_player(pdata, false, 1.0)
+    Settlement.settle_player(pdata, false, 1.0)
     if death_pt then
         EventBus.emit('player_confirmed_death', { pdata = pdata, point = death_pt })
     end
     if pdata.hero and pdata.hero:is_alive() then
         pdata.hero:remove()
     end
-    HudBridge.broadcast(string.format('|cFFEF4444%s 已确认阵亡！安全箱物资已保底结算。|r', pdata.player:get_name()))
+    HudBridge.broadcast(pdata.player:get_name() .. (pdata.rogue and ' 已确认阵亡。' or ' 已确认阵亡！安全箱物资已保底结算。'))
     SquadRescue.check_match_end()
 end
 
@@ -92,7 +94,7 @@ function SquadRescue.try_revive_nearby(rescuer)
         if ally.player_id ~= rescuer.player_id and ally.alive and ally.downed and ally.hero then
             if ally.hero:get_point():get_distance_with(rpt) <= GameBalance.PLAYER.revive_range then
                 local class_rev = (rescuer.class_cfg and rescuer.class_cfg.revive_mult) or 1.0
-                local rev_dur = GameBalance.PLAYER.revive_duration
+                local rev_dur = GameBalance.PLAYER.revive_duration / (1+(rescuer.growth and rescuer.growth.rescue or 0))
                     * Tuning.final(rescuer, 'interact', rescuer.perk_mods.revive_speed_mult * class_rev)
                 rescuer.hero:stop()
                 HudBridge.broadcast(string.format(
@@ -132,6 +134,7 @@ function SquadRescue.start()
         end
 
         if not pdata.downed then
+            if Effects.revive(pdata) then return end
             -- 商城加强道具：肾上腺素强心针首次濒死自动注射起身自救！
             if (pdata.self_revive_charges or 0) > 0 then
                 pdata.self_revive_charges = pdata.self_revive_charges - 1
