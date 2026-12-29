@@ -12,6 +12,8 @@ from pathlib import Path
 
 from build_ridge import route, smooth
 from mountain_rewards import mountain_rewards
+from mountain_exits import add_alleys, select_candidates, validate_exits
+from terrain_grade import limit_slopes
 from poi_themes import decorate_poi_props, resolve_themes
 from reward_regions import TIER_COLORS, build_reward_regions
 
@@ -41,11 +43,27 @@ class Settings:
     terrain: str = "mountain"
     forest_density: float = 0.65
     building_density: float = 0.08
-    mountain_height: float = 60
+    mountain_height: float = 12
     river_count: int = 1
     village_count: int = 3
     extraction_count: int = 4
     cache_count: int = 3
+    alley_count: int = 5
+    alley_width: float = 4.2
+    alley_radius: float = 6
+    alley_min_length: float = 15
+    alley_max_length: float = 30
+    alley_candidates: int = 4
+    road_candidates: int = 5
+    village_candidates: int = 4
+    bank_candidates: int = 3
+    exit_spacing: float = 24
+    exit_spawn_gap: float = 40
+    road_slope: float = 6
+    trail_slope: float = 10
+    mountain_slope: float = 18
+    platform_slope: float = 2
+    alley_exit_chance: float = 0.65
 
     def __post_init__(self):
         if self.terrain != "mountain":
@@ -58,13 +76,26 @@ class Settings:
             ("village_count", 1, 8),
             ("extraction_count", 1, 4),
             ("cache_count", 0, 6),
+            ("alley_count", 0, 6),
+            *((k,0,32) for k in ("alley_candidates","road_candidates","village_candidates","bank_candidates")),
         ]:
             if type(getattr(self, key)) is not int or not low <= getattr(self, key) <= high:
                 raise ValueError(f"{key} 需要 {low} 到 {high} 的整数")
-        for key, high in [("forest_density", 1), ("building_density", 1), ("mountain_height", 100)]:
+        for key, high in [("forest_density", 1), ("building_density", 1), ("mountain_height", 100), ("alley_exit_chance", 1)]:
             value = getattr(self, key)
             if type(value) not in (int, float) or not 0 <= value <= high:
                 raise ValueError(f"{key} 范围为 0 到 {high}")
+
+        for name, low, high in [
+            ("alley_width",3,5), ("alley_radius",6,9), ("alley_min_length",15,30),
+            ("alley_max_length",15,30), ("exit_spacing",1,512), ("exit_spawn_gap",0,512),
+            *((k,0,60) for k in ("road_slope","trail_slope","mountain_slope","platform_slope")),
+        ]:
+            value = getattr(self,name)
+            if type(value) not in (float,int) or not low<=value<=high:
+                raise ValueError(f"{name} 范围为 {low} 到 {high}")
+        if self.alley_min_length>self.alley_max_length:
+            raise ValueError("alley_min_length 不得大于 alley_max_length")
 
     @property
     def grid(self):
@@ -132,6 +163,7 @@ class Mountain:
         self.items, self.counts = [], Counter()
         self.poi_patches = []
         self.village_themes = []
+        self.alleys = []
         self.sites, self.mask = {}, {}
         self.rivers = [
             (i + 1) * cfg.height / (cfg.river_count + 1) - cfg.height / 2 for i in range(cfg.river_count)
@@ -167,10 +199,10 @@ class Mountain:
     def elevation(self, x, z, edge=10):
         base, wave = self.relief(x, z)
         h = min(self.cfg.mountain_height, 0.23 * min(self.cfg.width, self.cfg.height))
-        rough = (0.23 * wave - 0.12 * smooth(1 - self.bank(x, z) / 8)) * smooth(edge / 9)
-        # 小地图也保持可行走坡度，山峰高度主要来自远离道路的起伏。
-        grade = min(h, 0.14 * self.cfg.height)
-        return min(h, max(0, grade * base + rough * h + (h - grade) * 0.66 * smooth(edge / 9)))
+        rough = (0.14 * wave - 0.10 * smooth(1 - self.bank(x, z) / 8)) * smooth(edge / 9)
+        # 温和丘陵起伏，保持开阔视野与顺畅通行坡度。
+        grade = min(h, 0.10 * self.cfg.height)
+        return min(h, max(0, grade * base + rough * h + (h - grade) * 0.45 * smooth(edge / 9)))
 
     def connect(self, start, end, trail=False):
         # 4 米格上的 A*。急坡惩罚随坡度平方增大，林径可走更陡的地形。
@@ -433,19 +465,21 @@ class Mountain:
 
         max_steps = max(steps.values())
         far = [p for p in pool if steps[p] >= max_steps * 0.45 and gap(p) > 5 and self.mask[p] != "."]
+        # 旧版固定地标仍供非撤离玩法使用，实际出口在开局时抽取。
         for key in reversed(EXITS):
             pick = place(key, far, steps.get if key == EXITS[-1] else gap)
             far.remove(pick)
         for key in EVENTS:
             place(key, pool, gap)
-        x, z = self.world(*self.sites[EXITS[-1]])
-        for s in (-1, 1):
-            self.add("停机坪", 200698, x + s * 1.1, z, (1.94, 0.045, 0.25), 90)
-        self.add("停机坪", 200698, x, z, (1.17, 0.045, 0.25))
 
     def terrain(self):
         c, n = self.cfg, self.cfg.grid
-        ground, heights = [], []
+        ground, heights, grades = [], [], []
+        platforms = Points(12)
+        for _,u,v in self.exit_candidates:
+            platforms.add(*self.world(u,v))
+        for pos in self.cabins + self.villages + [self.world(*self.sites[k]) for k in HUTS]:
+            platforms.add(*pos)
         for i in range(n):
             for j in range(n):
                 x, z = 2 * i - n + 1, 2 * j - n + 1
@@ -454,6 +488,15 @@ class Mountain:
                 edge = min(r - 4.4, (t - 2.4) * 1.9, (d - 9) * 1.6)
                 h = self.elevation(x, z, edge)
                 heights.append(round(h * 100))
+                # 额外覆盖一个格点对角，确保区域边界上的三角面同样满足上限。
+                grade = c.mountain_slope
+                if t<6.1:
+                    grade=min(grade,c.trail_slope)
+                if r<8:
+                    grade=min(grade,c.road_slope)
+                if platforms.distance(x,z)<9 or d<9:
+                    grade=min(grade,c.platform_slope)
+                grades.append(grade)
                 if r < 3.15:
                     tex = 1
                 elif t < 1.7:
@@ -474,7 +517,8 @@ class Mountain:
                     wave = self.relief(x, z)[1]
                     tex = 226 if wave > 0.42 else 227 if wave > -0.45 else 145
                 ground.append({"x": i, "z": j, "texture_type": tex, "radius": 1})
-        return ground, heights
+        self.grades = grades
+        return ground, limit_slopes(heights,n,200,grades)
 
     def forest(self):
         c = self.cfg
@@ -590,9 +634,14 @@ class Mountain:
             if tier == 1 and themes:
                 decorate_poi_props(self, self.world(*cell), themes[idx % len(themes)], self.rng, max_props=3)
 
+        self.alley_data = add_alleys(self, CELL)
+        costs = walking_distances(self.mask, self.sites)
+        self.exit_candidates = select_candidates(self, CELL, caches, EXITS, costs)
         rows = ["".join(self.mask.get((i, j), "#") for i in range(self.w)) for j in range(self.w)]
         data = {
             "rows": rows,
+            "alleys": self.alley_data,
+            "exit_candidates": self.exit_candidates,
             "caches": caches,
             "cache_tiers": tiers,
             "cache_count": len(caches) if active is None else active,
@@ -600,7 +649,7 @@ class Mountain:
             "gates": [[j * self.w + i + 1 for i, j in line] for line in self.gates],
             "extraction_count": self.cfg.extraction_count,
         }
-        self.exit_m = validate_layout(data, self.cfg)
+        self.exit_m = validate_layout(data, self.cfg, costs)
         return data
 
     def build(self, reward_regions=None):
@@ -625,6 +674,7 @@ class Mountain:
                 "exit_grid_m": self.exit_m,
                 "villages": self.villages,
                 "village_themes": self.village_themes,
+                "alleys_m": [tuple(round(v, 1) for v in self.world(*q)) for q in self.alleys],
                 "objects": dict(self.counts),
                 "gates": len(self.gates),
             },
@@ -649,10 +699,10 @@ def walking_distances(mask, sites):
                 if new < costs.get((i, j), math.inf):
                     costs[i, j] = new
                     heapq.heappush(pending, (new, (i, j)))
-    return {key: round(costs[sites[key]], 1) for key in EXITS}
+    return costs
 
 
-def validate_layout(data, cfg):
+def validate_layout(data, cfg, costs=None):
     """生成和导入共用验收。仅允许结构化场景数据进入玩法脚本。"""
     w = 2 * math.ceil(max(cfg.width, cfg.height) / (2 * CELL))
     rows = data["rows"]
@@ -724,7 +774,14 @@ def validate_layout(data, cfg):
             or any(type(t) != int or t not in TIER_COLORS for t in tiers)
         ):
             raise ValueError("补给点奖励等级无效")
-    distances = walking_distances(mask, sites)
+    validate_exits(data, cfg, steps, mask, sites["squad_spawn"], CELL)
+    if costs is None:
+        costs = walking_distances(mask,sites)
+    if "exit_candidates" in data:
+        distances = {f"{kind}_{i}":round(costs[x,y],1)
+                     for i,(kind,x,y) in enumerate(data["exit_candidates"],1)}
+    else:
+        distances = {key:round(costs[sites[key]],1) for key in EXITS}
     if min(distances.values()) < 0.3 * max(cfg.width, cfg.height):
         raise ValueError("撤离点过近")
     return distances
@@ -739,7 +796,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="写入新场景包 JSON")
     for name, value in asdict(Settings()).items():
         parser.add_argument(
-            "--" + name.replace("_", "-"), type=type(value), default=value, help=f"默认 {value}"
+            "--" + name.replace("_", "-"), type=Settings.__annotations__[name], default=value, help=f"默认 {value}"
         )
     parser.add_argument(
         "--reward-regions", type=Path, help="奖励区域 JSON 数组，覆盖本地图的自动选址和定级"

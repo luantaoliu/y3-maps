@@ -14,7 +14,11 @@ local function copy(t)
 end
 
 function Growth.profile(old)
-    local r=old or {points=0,maps={},codex={},achievements={},counters={}}
+    local r=old or {}
+    if r.points==nil then r.points=0 end
+    for _,key in ipairs({'maps','codex','achievements','counters'}) do
+        if r[key]==nil then r[key]={} end
+    end
     r.starters=r.starters or {}
     r.roles=r.roles or {}
     r.levels=r.levels or {}

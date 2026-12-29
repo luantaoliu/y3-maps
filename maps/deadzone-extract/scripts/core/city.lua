@@ -44,9 +44,6 @@ function City.generate(map_cfg, seed)
         if City.baked.plan == 'mountain' then
             local ridge = require(ROOT .. 'configs.ridge')
             local seeds = require(ROOT .. 'scripts.core.seeds')
-            plan = {seed = City.baked.seed, generate = function()
-                return ridge.generate(City.baked, seeds.loot_stream('forest_caches'))
-            end}
             -- 只限制本局可用出口，保留战区原本的解锁条件和最高级撤离点。
             local current = {}
             for k, v in y3.util.sortPairs(map_cfg) do current[k] = v end
@@ -57,6 +54,19 @@ function City.generate(map_cfg, seed)
                 end
             end
             map_cfg, City.map_cfg = current, current
+            local chosen = {}
+            if City.baked.exit_candidates ~= nil then
+                local selection = require(ROOT .. 'scripts.core.exit_selection')
+                local draw = selection.draw(City.baked.exit_candidates,current.extraction_ids,
+                    City.baked.alley_exit_chance,seeds.loot_stream('extraction_sites'))
+                for _,id in ipairs(current.extraction_ids) do
+                    chosen[MapZones.EXTRACTION_POINTS[id].point_key]=draw[id]
+                end
+            end
+            plan = {seed = City.baked.seed, generate = function()
+                return ridge.generate(City.baked, seeds.loot_stream('forest_caches'),chosen,
+                    seeds.loot_stream('alley_supplies'))
+            end}
         elseif City.baked.plan == 'ridge' then
             plan = require(ROOT .. 'configs.ridge')
         elseif City.baked.plan == 'bayfront' then
@@ -98,6 +108,12 @@ end
 function City.landmark_point(key)
     local lm = City.layout.landmarks[key]
     return y3.point.create(lm.x, lm.y, 0)
+end
+
+local exit_labels = {alley='林间窄巷', road='公路空地', village='村落', bank='河岸'}
+function City.exit_name(cfg)
+    local label=exit_labels[City.landmark(cfg.point_key).exit_kind]
+    return label and (cfg.id..'号撤离点 · '..label) or cfg.name
 end
 
 ---该点所在片区。越界按最近的格子算
@@ -214,6 +230,15 @@ end
 function City.open_point(x, y)
     local ox, oy = City.nearest_open(x, y)
     return y3.point.create(ox, oy, 0)
+end
+
+---先做墙体纠正，再把落入窄巷内部的刷怪点移回对应主路。
+function City.zombie_spawn(x,y)
+    local ox,oy=City.nearest_open(x,y)
+    local redirects=City.layout.alley_redirect
+    local road=redirects and redirects[City.index_at(ox,oy)]
+    if road then ox,oy=City.cell_center(road) end
+    return y3.point.create(ox,oy,0)
 end
 
 ---某半径环带内的感染者刷新位

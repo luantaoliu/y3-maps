@@ -93,35 +93,14 @@ end
 -- ============================================================================
 
 ---从真实 X 键进入，推进布防、守点、登机和结算
-local function extraction_flow(map, exit_id, rogue)
-    local M, State = raid({ map = map, players = 2, dynamic_ui=rogue, assets=rogue and 'bound',
-        camp=rogue and function(m) m.chat('-rogue') end })
+local function extraction_flow(map, exit_id, with_ui)
+    local M, State = raid({ map = map, players = 2, dynamic_ui=with_ui, assets=with_ui and 'bound' or 'zero' })
+    assert(State.rogue_raid and not State.uses_cash())
     local cash, stash = State.players[1].profile.cash, #State.players[1].profile.stash_items
     local Zones = require('configs.map_zones').EXTRACTION_POINTS
     local ecfg = Zones[exit_id]
     local p = State.players[1]
-    if State.power_switches_req > 0 then
-        goto_landmark(State, ecfg.point_key)
-        M.key('X')
-        assert(not State.extraction.active, '没合闸就能呼救')
-        for _, s in ipairs(require('scripts.core.map_mechanics').pending_switches()) do
-            p.hero:set_point(s.point)
-            M.key('F')
-            M.advance(12)
-        end
-        assert(State.power_switches_on >= State.power_switches_req, '配电箱没有合上')
-    end
-    if not rogue and State.current_map_cfg.rules.require_power_key then
-        goto_landmark(State, ecfg.point_key)
-        M.key('X')
-        assert(not State.extraction.active, '没拿到密钥就能呼救')
-        for _, z in Mock.sorted(State.zombies) do
-            if z.cfg.is_boss then
-                p.hero:damage({ target = z.unit, damage = 1e6 })
-            end
-        end
-        assert(State.power_unlocked, '守门暴君死后没有掉密钥')
-    end
+    assert(State.power_switches_req==0 and State.power_unlocked, '新版撤离不应依赖配电或钥匙')
     -- 这条用例只查流程，不查生存
     for _, a in Mock.sorted(State.players) do
         a.hero.attrs['最大生命'], a.hero.hp = 1e9, 1e9
@@ -129,16 +108,11 @@ local function extraction_flow(map, exit_id, rogue)
     local center = goto_landmark(State, ecfg.point_key)
     M.key('X')
     local ext = State.extraction
-    if rogue then
-        assert(not ext.active and p.busy_action == 'call_extract', '呼救应先进入读条防误触')
-        M.advance(2.6)
-    end
+    assert(not ext.active and p.busy_action == 'call_extract', '呼救应先进入读条防误触')
+    M.advance(2.6)
     assert(ext.active and ext.point_cfg.id == exit_id and ext.stage == 'prep', '呼救没有进入布防阶段')
-    if rogue then
-        assert(State.elapsed_sec < 4 and ext.stage_left_sec == 30)
-        assert(ext.duration == 180)
-        assert(ext.point_cfg.final_wave.counts.tyrant >= 1)
-    end
+    assert(State.elapsed_sec < 4 and ext.stage_left_sec == 30)
+    assert(ext.duration == 180 and ext.point_cfg.final_wave.counts.tyrant >= 1)
     M.advance(ext.stage_left_sec + 0.5)
     assert(ext.stage == 'hold', '布防结束后没有进入守点')
 
@@ -162,22 +136,18 @@ local function extraction_flow(map, exit_id, rogue)
         State.players[2].hero:set_point(center)
     end
     M.advance(4)
-    for i = 1, #ecfg.waves do
+    for i = 1, #ext.point_cfg.waves do
         assert(ext.spawned_waves[i], '第 ' .. i .. ' 波没有出现')
     end
     assert(State.ended and p.extracted and p.settled, '登机后没有结算')
-    if rogue then
-        local d=p.result.by_rarity
-        local expected=(200+d.epic*30+d.legendary*60+d.red*120)*({1,1.35,1.8})[map]
-        assert(p.result.rogue and p.result.saved and p.result.points==math.floor(expected+0.5))
-        assert(p.profile.cash == cash and #p.profile.stash_items == stash)
-        assert(p.profile.roguelike.maps[tostring(map)].clears == 1)
-        assert(require('scripts.core.defense').mult(ext)==1)
-        assert(require('scripts.ui.raid_ui').view(1).gains[1])
-        return
-    end
-    assert(p.profile.raids_won == 1 and p.profile.raids_played == 1)
-    assert(said(M, 'SEED: 582914'), '战报没有写种子')
+    local d=p.result.by_rarity
+    local expected=(200+d.epic*30+d.legendary*60+d.red*120)*({1,1.35,1.8})[map]
+    assert(p.result.rogue and p.result.saved and p.result.points==math.floor(expected+0.5))
+    assert(p.profile.cash == cash and #p.profile.stash_items == stash)
+    assert(p.profile.roguelike.maps[tostring(map)].clears == 1)
+    assert(require('scripts.core.defense').mult(ext)==1)
+    if with_ui then assert(require('scripts.ui.raid_ui').view(1).gains[1]) end
+    assert(State.players[2].settled and State.players[2].result.saved)
 end
 
 for _, e in ipairs({ { 1, 1 }, { 1, 2 }, { 1, 3 }, { 1, 4 }, { 2, 2 }, { 2, 3 }, { 3, 4 } }) do
@@ -485,16 +455,14 @@ CASES['弹尽时有备用手枪兜底'] = function()
     for k in Mock.sorted(p.ammo) do
         p.ammo[k] = 0
     end
-    for slot = 1, 2 do
-        p.weapons[slot].mag = 0
-    end
+    assert(p.weapons[1].loan and not p.weapons[2])
+    p.weapons[1].mag = 0
     M.advance(20)
     assert(p.active_slot == 3 and u.hits > 20, '弹尽后没有备用手枪可用')
     M.key('Q')
     assert(p.active_slot == 1, '不能从备用手枪换回主武器')
     -- 捡到新枪仍然进主副武器槽
     p.active_slot = 3
-    p.weapons[2].loan = nil
     require('scripts.core.weapon_system').equip(p, 'akm', nil, true)
     assert(p.active_slot <= 2 and p.weapons[p.active_slot].weapon_id == 'akm')
 end
@@ -608,18 +576,17 @@ CASES['只有带嗅觉的感染者循血而来'] = function()
     assert((walker.alert_until or 0) == 0, '普通行尸不该有嗅觉')
 end
 
-CASES['避难所设施与商城特权按配置生效'] = function()
+CASES['旧维护台不影响起始弹药且商城维修特权生效'] = function()
     raid({ camp = function(_, State)
         local p = State.players[1]
         local Weapon, Armor = require('scripts.core.weapon_system'), require('scripts.core.armor_system')
-        local Gear = require('configs.armor_and_throwables')
         local function starter_ammo(level)
             p.profile.armory_level, p.ammo.rifle_762 = level, 0
             Weapon.equip(p, 'akm', 2, true)
             return p.ammo.rifle_762
         end
         local plain, benched = starter_ammo(1), starter_ammo(3)
-        assert(benched == math.floor(plain * (1 + Gear.hideout_level('armory_bench', 3).ammo_bonus)), '维护台没有增加备弹')
+        assert(plain > 0 and benched == plain, '旧维护台不应增加新版起始弹药')
         p.armor.durability = 0
         p.profile.armory_level = 1
         Armor.repair(p, 40)
@@ -852,6 +819,8 @@ CASES['素材全空也能打完一局'] = function()
     local M, State = raid({ assets = 'zero', players = 2 })
     goto_landmark(State, 'extract_tunnel')
     M.key('X')
+    assert(State.players[1].busy_action=='call_extract')
+    M.advance(2.6)
     assert(State.extraction.active)
     for _, p in Mock.sorted(State.players) do
         p.hero.attrs['最大生命'], p.hero.hp = 1e9, 1e9
@@ -991,7 +960,7 @@ CASES['安全屋领补给关门回血再被撞开'] = function()
     goto_landmark(State, 'safehouse_1')
     clear_zombies(State)
     M.advance(1.2)
-    assert(p.cash_earned == cash + Flow.bounty and State.flow_stats.safehouses == 1, '抵达安全屋没有发赏金')
+    assert(p.cash_earned == cash and State.flow_stats.safehouses == 1, '安全屋应记到达次数且不发金币')
     local house
     for _, h in ipairs(Safehouse.list()) do
         house = h.key == 'safehouse_1' and h or house
@@ -1112,7 +1081,9 @@ CASES['警报捷径开门通路并从巷子里引来尸潮'] = function()
     assert(not gate.opened, '读条没走完就开了门')
     M.advance(3)
     assert(gate.opened and not City.is_blocked(x, y) and State.flow_stats.gates == 1)
-    M.advance(5)
+    State.players[1].hold_fire = true
+    local flow = require('configs.survival_flow').gate
+    M.advance(flow.wave_gap * (flow.waves - 1) + 2)
     local n = 0
     for _, z in Mock.sorted(State.zombies) do
         n = n + (z.unit:is_alive() and 1 or 0)
@@ -1212,36 +1183,20 @@ end
 -- 局外养成
 -- ============================================================================
 
-CASES['营地养成与舒适模块'] = function()
-    local M, State = raid({ camp = function(M, State)
-        local p = State.players[1]
-        local Camp = require('scripts.meta.camp_shop')
-        local Lobby = require('scripts.meta.lobby_meta')
-        local Stash = require('scripts.meta.stash_and_loadout')
-        p.profile.map_exp = 100000 -- 高等级享九折
-        local before = Stash.recalc_bag_limit(p)
-        local cash = p.profile.cash
-        assert(Camp.upgrade_hideout(p, 'tactical_rig'))
-        assert(Stash.recalc_bag_limit(p) == before + 2, '携行挂具没有加格子')
-        assert(cash - p.profile.cash == math.floor(9000 * 0.90), '高等级九折没有生效')
-        assert(Lobby.unlock_character(p, 'vanguard'))
-        M.chat('-buy speed_hands')
-        M.chat('-buy subsonic_core')
-        assert(p.boosters.speed_hands and p.boosters.subsonic_core, '营地金币买不到单局模块')
+CASES['新版出发清除旧营地模块并应用角色训练'] = function()
+    local M, State = raid({ camp = function(m, state)
+        local p = state.players[1]
+        p.profile.roguelike = {points=200}
+        p.boosters.speed_hands, p.boosters.subsonic_core = true, true
+        m.chat('-train')
     end })
     local p = State.players[1]
-    clear_zombies(State)
-    local Tuning = require('scripts.core.tuning')
-    assert(near(Tuning.mult(p, 'reload'), 0.76) and near(Tuning.mult(p, 'noise'), 0.68))
-    assert(require('scripts.core.armor_system').get_pounce_resist(p) == 1.0, '重盾手应免疫扑倒')
-
-    p.throwables = { frag_grenade = 1, flashbang = 2, smoke_grenade = 0, molotov = 0 }
+    assert(next(p.boosters)==nil and p.profile.roguelike.points==0)
+    assert(p.class_id=='assault' and p.growth.reload==require('configs.rogue_growth').roles.assault.levels[1])
+    p.throwables = { frag_grenade = 1, flashbang = 2 }
     p.selected_throwable = 'frag_grenade'
     M.key('B')
     assert(p.selected_throwable == 'flashbang')
-    p.skill_ready_at = 0
-    M.key('C')
-    assert(p.temp_shield == 140, '重盾手技能没有给护盾')
 end
 
 CASES['平台永久模块直接生效'] = function()
@@ -1374,7 +1329,9 @@ CASES['动态大厅进入战斗、显示个人结算并返回营地'] = function
     for _,w in ipairs(M.widgets) do
         if w.image then images[w.image]=true end
     end
-    for name,id in pairs(art) do assert(images[id], '缺少大厅贴图 ' .. name) end
+    for _,name in ipairs({'zone1','zone2','zone3','bronze','gold','steel'}) do
+        assert(images[art[name]], '缺少大厅贴图 ' .. name)
+    end
     assert(find('准备出发').color == '14212B')
     assert(find('滨海都会').swallow == false)
     assert(find('图1 撤离 0/2').parent.click)
@@ -1402,7 +1359,8 @@ CASES['动态大厅进入战斗、显示个人结算并返回营地'] = function
     assert(hud.hp_text.node.text:find('/') and hud.goal.node.text:find('撤离点') and hud.mag.node.text ~= '')
     local p = S.players[1]
     p.extracted = true
-    require('scripts.meta.archive_system').settle_player(p,true,1)
+    require('scripts.core.raid_settlement').settle_player(p,true,1)
+    assert(p.result.rogue and p.result.saved and p.result.points>0)
     require('scripts.core.squad_rescue').check_match_end()
     assert(hud.box.visible and hud.title.node.text == '撤离成功')
     find('档案已写入')
@@ -1512,12 +1470,15 @@ CASES['大厅UI准备发车与整备期权限'] = function()
     local p1, p2 = State.players[1], State.players[2]
     assert(lobby(1).view.cover.visible and lobby(2).view.cover.visible, '开局未显示大厅界面')
 
-    p1.profile.cash = 10000
-    press(1, 'tab_talents')
-    press(1, 'cell_1')
-    assert(p1.profile.talents.vitality == 0, '点格子只能查看，不能花钱')
+    local cost = require('configs.rogue_growth').starters[2].cost
+    p1.profile.roguelike = {points=cost}
+    press(1, 'tab_chars')
+    press(1, 'group_2')
+    press(1, 'cell_2')
+    assert(p1.profile.roguelike.points==cost and not p1.profile.roguelike.starter)
     press(1, 'act_1')
-    assert(p1.profile.talents.vitality == 1, '点击天赋按钮未升级')
+    press(1, 'act_1')
+    assert(p1.profile.roguelike.starter==2 and p1.profile.roguelike.points==0)
 
     press(1, 'ready')
     assert(not State.started, '单人准备不应直接发车')
@@ -1525,38 +1486,34 @@ CASES['大厅UI准备发车与整备期权限'] = function()
     assert(State.started, '全员准备后未立即发车')
     assert(lobby(1).view.cover.visible == false, '发车后未隐藏大厅界面')
 
-    local cash_before = p1.profile.cash
-    M.chat('-talent vitality', 1)
-    M.chat('-buy_bag assault_pack', 1)
-    M.chat('-unlock_gun m4a1', 1)
-    assert(p1.profile.cash == cash_before and p1.profile.talents.vitality == 1, '局内不应允许调用整备期养成指令')
+    M.chat('-starter 1',1)
+    M.chat('-explore clue',1)
+    assert(p1.profile.roguelike.starter==2 and not p1.profile.roguelike.explore)
+    assert(p1.weapons[1].weapon_id==require('configs.rogue_growth').starters[2].id)
 end
 
-local function click_through(cash)
+local function click_through(points)
     local M, _, p = camp()
     local pages = require('scripts.ui.camp_pages')
-    p.profile.cash, p.profile.map_exp = cash, cash > 0 and 9000 or 0
-    p.profile.map_extracts['1'], p.profile.map_extracts['2'] = cash > 0 and 4 or 0, cash > 0 and 4 or 0
-    for i = 1, 30 do
-        p.profile.stash_items[i] = { kind = i % 3 == 0 and 'fort' or 'weapon', id = i % 3 == 0 and 'claymore' or 'akm', value = 1000 }
-    end
-    for _, tab in ipairs({ 'chars', 'talents', 'stash', 'base', 'shop', 'tasks', 'mall' }) do
+    p.profile.roguelike = {points=points}
+    for _, tab in ipairs({ 'chars', 'tasks', 'mall' }) do
         press(1, 'tab_' .. tab)
-        for g in ipairs(pages[tab].groups) do
+        local page = tab=='chars' and require('scripts.ui.rogue_camp') or pages[tab]
+        for g in ipairs(page.groups) do
             press(1, 'group_' .. g)
-            local before = p.profile.cash
+            local before = p.profile.roguelike.points
             for _ = 1, 3 do
                 for c = 1, 12 do press(1, 'cell_' .. c) end
                 press(1, 'next')
             end
-            assert(p.profile.cash == before, tab .. ' 点格子花了钱')
+            assert(p.profile.roguelike.points == before, tab .. ' 点格子消耗了积分')
             press(1, 'prev')
             -- 再把每个格子的主按钮点两下（大额操作要确认），存档不能变成负数
             for c = 1, 12 do
                 press(1, 'cell_' .. c)
                 press(1, 'act_1')
                 press(1, 'act_1')
-                assert(p.profile.cash >= 0 and #p.bag <= p.bag_limit, tab .. ' 把资金或背包点坏了')
+                assert(p.profile.roguelike.points >= 0 and #p.bag <= p.bag_limit, tab .. ' 把资金或背包点坏了')
             end
         end
         for t = 1, 3 do press(1, 'tool_' .. t) end
@@ -1566,25 +1523,26 @@ local function click_through(cash)
     end
 end
 
-CASES['营地各页逐格点一遍：穷号不报错、点格子不花钱'] = function() click_through(0) end
-CASES['营地各页逐格点一遍：富号不报错、点格子不花钱'] = function() click_through(900000) end
+CASES['营地各页逐格点一遍：零积分浏览不扣分'] = function() click_through(0) end
+CASES['营地各页逐格点一遍：高积分浏览不扣分'] = function() click_through(900000) end
 
-CASES['大额花费和出售贵重物品要点两次，过期作废'] = function()
+CASES['积分解锁起始枪要点两次，过期或重新选格作废'] = function()
     local M, _, p = camp()
-    p.profile.cash = 50000
+    local gun = require('configs.rogue_growth').starters[3]
+    p.profile.roguelike = {points=gun.cost}
     press(1, 'tab_chars')
-    press(1, 'group_3')
+    press(1, 'group_2')
     press(1, 'cell_3')
     press(1, 'act_1')
-    assert(p.profile.cash == 50000 and lobby(1).view.acts[1].label.node.text == '再点一次确认', '一次就花了大钱')
+    assert(p.profile.roguelike.points==gun.cost and lobby(1).view.acts[1].label.node.text=='再点一次确认')
     M.advance(5)
-    assert(lobby(1).view.acts[1].label.node.text ~= '再点一次确认', '确认没有过期')
+    assert(lobby(1).view.acts[1].label.node.text ~= '再点一次确认')
     press(1, 'act_1')
     press(1, 'cell_3')
     press(1, 'act_1')
-    assert(p.profile.cash == 50000, '换格子后旧的确认还有效')
+    assert(p.profile.roguelike.points==gun.cost)
     press(1, 'act_1')
-    assert(p.profile.cash < 50000 and p.profile.unlocked_guns.hk416, '确认后没有解锁')
+    assert(p.profile.roguelike.points==0 and p.profile.roguelike.starters[gun.id])
 end
 
 CASES['基地三级设施、配方门槛和出发补给'] = function()
@@ -1600,12 +1558,12 @@ CASES['基地三级设施、配方门槛和出发补给'] = function()
     for _ = 1, 3 do Base.build(p, 'intel') Base.build(p, 'clinic') Base.build(p, 'armory') end
     p.profile.materials = { 0, 0, 0 }
     assert(not Base.build(p, 'lab') and not Base.craft(p, 'wire'), '没有材料也能造')
-    local frags = p.throwables.frag_grenade or 0
     M.chat('-ready')
-    assert(State.started and (p.throwables.frag_grenade or 0) > frags, '武器库没有发手雷')
-    local at = require('scripts.core.expedition').known_sites(p)
-    local first = require('configs.expedition').open_times.standard[1]
-    assert(#at > 0 and at[1].at < first, '三级情报中心没有让事件提前')
+    local extra = require('configs.meta_unlocks').get_character(p.class_id).bonuses.extra_throw
+    assert(State.started and p.throwables[extra]==1, '只应发放一次职业投掷物')
+    local supplies = require('configs.rogue_growth').supplies
+    assert(#p.bag==#supplies)
+    for i,item in ipairs(supplies) do assert(p.bag[i].id==item.id and not p.bag[i].from_stash) end
 end
 
 CASES['每日任务按天换新、成就逐档领取'] = function()
@@ -1641,30 +1599,21 @@ CASES['每日任务按天换新、成就逐档领取'] = function()
     assert(prof.counters.crates == crates + 3 and prof.counters.kills == 1612 and p.result.tally, '没撤出来的战绩也要入账')
 end
 
-CASES['仓库取放、整理与背包自由切换'] = function()
+CASES['旧仓库不允许带入新版，选用已解锁起始枪不重复扣分'] = function()
     local M, _, p = camp()
-    local Stash, Meta = require('scripts.meta.stash_and_loadout'), require('scripts.meta.lobby_meta')
-    local prof = p.profile
-    prof.cash = 100000
-    prof.stash_items = { { kind = 'fort', id = 'claymore', value = 1100 }, { kind = 'weapon', id = 'akm', value = 2600 }, { kind = 'fort', id = 'claymore', value = 1100 } }
+    local stash = require('scripts.meta.stash_and_loadout')
+    local gun = require('configs.rogue_growth').starters[2]
+    p.profile.stash_items = {{kind='weapon', id='akm', value=2600}}
+    p.profile.roguelike = {points=gun.cost}
     local before = #p.bag
-    Stash.bring_item(p, 1)
-    assert(#p.bag == before + 1 and #prof.stash_items == 2)
-    for i = #p.bag, 1, -1 do Stash.store_item(p, i) end
-    assert(#p.bag == before and #prof.stash_items == 3, '只有仓库来的东西能放回去')
-    Stash.sort_stash(p)
-    assert(prof.stash_items[1].kind == 'weapon' and prof.stash_items[2].id == prof.stash_items[3].id, '整理后同类没有挨在一起')
-    local start = prof.equipped_backpack
-    Meta.buy_backpack(p, 'assault_pack')
-    local cash, big = prof.cash, p.bag_limit
-    assert(prof.equipped_backpack == 'assault_pack' and cash < 100000)
-    Meta.buy_backpack(p, start)
-    assert(prof.equipped_backpack == start and prof.cash == cash and p.bag_limit < big, '换回旧包不该花钱')
-    Meta.buy_backpack(p, 'assault_pack')
-    while #p.bag < p.bag_limit do p.bag[#p.bag + 1] = { kind = 'fort', id = 'wall_riot', value = 900 } end
-    Meta.buy_backpack(p, start)
-    assert(prof.equipped_backpack == 'assault_pack' and prof.cash == cash, '装不下还能换小包')
-    M.advance(1)
+    stash.bring_item(p,1)
+    assert(#p.bag==before and #p.profile.stash_items==1)
+    M.chat('-starter 2')
+    M.chat('-starter 1')
+    assert(p.profile.roguelike.starter==1 and p.profile.roguelike.points==0)
+    M.chat('-starter 2')
+    M.chat('-ready')
+    assert(p.weapons[1].weapon_id==gun.id and not p.weapons[2] and #p.profile.stash_items==1)
 end
 
 CASES['局内背包面板：换枪、放安全箱、转交、丢弃'] = function()

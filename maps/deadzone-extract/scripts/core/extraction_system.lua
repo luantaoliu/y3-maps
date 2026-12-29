@@ -59,13 +59,12 @@ end
 function ExtractionSystem.find_nearest_point(point)
     local best_id = nil
     local best_dist = 999999
-    for id, ecfg in ipairs(MapZones.EXTRACTION_POINTS) do
-        if MapsRoster.is_extraction_enabled(State.current_map_cfg, id) then
-            local d = point:get_distance_with(City.landmark_point(ecfg.point_key))
-            if d < best_dist then
-                best_dist = d
-                best_id = id
-            end
+    for _, id in ipairs(State.open_exits()) do
+        local ecfg = MapZones.EXTRACTION_POINTS[id]
+        local d = point:get_distance_with(City.landmark_point(ecfg.point_key))
+        if d < best_dist then
+            best_dist = d
+            best_id = id
         end
     end
     return best_id, best_dist
@@ -91,7 +90,7 @@ local function launch_extraction(pdata, chosen_id, ecfg, prep_sec, duration, cen
     HudBridge.spawn_vfx(flare_vfx, center, { scale = 1.8, time = prep_sec + duration })
     NoiseSystem.emit(center, 2600, true)
 
-    HudBridge.broadcast('【撤离信号已发射】' .. ecfg.name .. '，' .. Plan.description(MapZones.EXTRACTION_POINTS[chosen_id]))
+    HudBridge.broadcast('【全队撤离点已锁定】' .. ecfg.name .. '，' .. Plan.description(MapZones.EXTRACTION_POINTS[chosen_id]))
     HudBridge.broadcast(string.format(
         '|cFF4ADE80【布防倒计时 %d 秒】全队立刻用防护墙堵口、架炮台和弹药箱，尸潮马上抵达！|r',
         prep_sec
@@ -146,6 +145,7 @@ function ExtractionSystem.call_extraction(pdata, point_id, ignore_distance)
     end
 
     ecfg = Plan.resolve(ecfg)
+    if ecfg.rogue then ecfg.name = City.exit_name(ecfg) end
     local prep_sec = ecfg.rogue and ecfg.prep_seconds or math.max(25, ecfg.prep_seconds + State.difficulty_cfg.prep_bonus_sec)
     local duration = ecfg.hold_seconds
     if State.deadline() - State.elapsed_sec <= prep_sec + duration + 1 then
@@ -153,6 +153,10 @@ function ExtractionSystem.call_extraction(pdata, point_id, ignore_distance)
         return false
     end
     local center = City.landmark_point(ecfg.point_key)
+    if not ignore_distance and pdata.hero:get_point():get_distance_with(center)>Balance.INTERACTION.extract_call_radius then
+        HudBridge.notify(pdata.player, '请靠近选定的撤离点再呼救。')
+        return false
+    end
     local call_sec = (not ignore_distance) and (ecfg.call_seconds or 0) or 0
     if call_sec > 0 then
         if Channel.is_busy(pdata) then return false end

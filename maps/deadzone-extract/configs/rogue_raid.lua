@@ -3,6 +3,8 @@ local ROOT = (...):match('^(.*)configs%.') or ''
 local Raid = {
     merchant = require(ROOT .. 'configs.merchant').trial,
     pool = 'military', -- 共鸣器只由实验室提供，避免提前触发和重复掉落。
+    -- 分级补给点独立于普通箱配额，T4 仅由地图显式指定。
+    cache_presets = { 'tier3_blue', 'tier4_purple', 'tier5_gold', 'tier6_red' },
     regular = { 'tier1_white', 'tier2_green', 'tier3_blue' },
     supplies = {
         {type='attachment', id='drive_chip', rarity='uncommon'},

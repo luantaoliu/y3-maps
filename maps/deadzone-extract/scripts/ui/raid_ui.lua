@@ -340,12 +340,12 @@ local function route(p)
     end
     local here = p.hero:get_point()
     local best, name, dest
-    for _, id in ipairs(State.current_map_cfg.extraction_ids) do
+    for _, id in ipairs(State.open_exits()) do
         local e = Zones.EXTRACTION_POINTS[id]
         local at = City.landmark_point(e.point_key)
         local dist = here:get_distance_with(at)
         if not best or dist < best then
-            best, name, dest = dist, e.name, at
+            best, name, dest = dist, City.exit_name(e), at
         end
     end
     if not best then

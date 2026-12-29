@@ -83,7 +83,7 @@ function ZombieAI.spawn_one(zombie_type, point, attack_target_point)
     if not zcfg then
         return nil
     end
-    local spot = City.open_point(point:get_x(), point:get_y())
+    local spot = City.zombie_spawn(point:get_x(), point:get_y())
     local u = Assets.create_unit(State.get_zombie_ai_player(), zcfg.unit_id_key, spot, math.random(0, 359))
     if not u then
         return nil
@@ -151,6 +151,9 @@ end
 ---@return integer 本波计划生成数量
 function ZombieAI.spawn_horde_staggered(center, spawn_angles, counts, spawn_dist, on_spawn)
     local dist = spawn_dist or GameBalance.ZOMBIE_DIRECTOR.horde_spawn_dist
+    -- 巷内目标从对应路口来袭，避免环形落点隔着整片山体。
+    local redirects = City.layout.alley_redirect
+    local road = redirects and redirects[City.index_at(center:get_x(), center:get_y())]
     local queue = ZombieAI.expand_counts(counts)
     State.pending_hordes = (State.pending_hordes or 0) + 1
     local idx = 1
@@ -166,8 +169,13 @@ function ZombieAI.spawn_horde_staggered(center, spawn_angles, counts, spawn_dist
             end
             local ang = math.rad(spawn_angles[math.random(1, #spawn_angles)] + math.random(-22, 22))
             local r = dist + math.random(-150, 220)
+            local x, y = center:get_x(), center:get_y()
+            if road then
+                x, y = City.cell_center(road)
+                r = City.layout.cell
+            end
             local unit = ZombieAI.spawn_one(queue[idx], y3.point.create(
-                center:get_x() + math.cos(ang) * r, center:get_y() + math.sin(ang) * r, 0), center)
+                x + math.cos(ang) * r, y + math.sin(ang) * r, 0), center)
             if on_spawn then on_spawn(unit) end
             idx = idx + 1
         end

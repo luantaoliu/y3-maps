@@ -657,7 +657,13 @@ def mountain_lua(pack):
     rows = ",\n".join(f"'{row}'" for row in layout["rows"])
     sites = ",".join(f"{{'{key}',{x},{z}}}" for key,x,z in layout["sites"])
     gates = ",".join("{" + ",".join(map(str,line)) + "}" for line in layout["gates"])
-    return (f"return {{ map = 1, seed = {pack['seed']}, plan = 'mountain', "
+    dynamic = ""
+    if "exit_candidates" in layout:
+        candidates = ",".join(f"{{'{kind}',{x},{y}}}" for kind,x,y in layout["exit_candidates"])
+        alleys = ",".join(f"{{{x},{y},{a},{b},{{{','.join(map(str,cells))}}}}}" for x,y,a,b,cells in layout["alleys"])
+        dynamic = (f"exit_candidates = {{{candidates}}}, alleys = {{{alleys}}}, "
+                   f"alley_exit_chance = {pack['settings']['alley_exit_chance']}, ")
+    return (f"return {{ map = 1, seed = {pack['seed']}, plan = 'mountain', {dynamic}"
             f"extraction_count = {int(layout['extraction_count'])}, rows = {{\n{rows}\n}}, "
             f"cache_count = {count}, sites = {{ {sites} }}, gates = {{ {gates} }}, caches = {{ {caches} }} }}\n")
 
@@ -751,7 +757,8 @@ def load_pack(path):
     textures = {whole(value, "textures", 1) for value in listed("textures")} | {cell["texture_type"] for cell in ground}
     if len(textures) > TEXTURE_LIMIT:
         fail("textures", f"用了 {len(textures)} 种纹理，编辑器最多 {TEXTURE_LIMIT} 种")
-    return {"path": path, "tag": tag, "plan": plan, "grid": grid, "layout": layout, "map": whole(pack.get("map"), "map", 1), "seed": whole(pack.get("seed"), "seed"),
+    return {"path": path, "tag": tag, "plan": plan, "grid": grid, "layout": layout,
+            "settings": {"alley_exit_chance": settings.alley_exit_chance} if plan=="mountain" else {}, "map": whole(pack.get("map"), "map", 1), "seed": whole(pack.get("seed"), "seed"),
             "items": items, "ground": ground, "textures": sorted(textures), "heights": heights}
 
 

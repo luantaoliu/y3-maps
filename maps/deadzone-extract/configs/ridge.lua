@@ -21,7 +21,9 @@ local tiles = {
     i = {0,5}, D = {4,4}, G = {3,1},
 }
 
-function Ridge.generate(data, cache_rng)
+local alley_supplies = { {'tier2_green',3}, {'tier4_purple',1}, {false,2} }
+
+function Ridge.generate(data, cache_rng, chosen, supply_rng)
     data = data or fixed
     local w, cell = #data.rows, spec.cell_size
     local scale = spec.width / w
@@ -58,9 +60,16 @@ function Ridge.generate(data, cache_rng)
             ctx.plan[i]=tile[2]==6 and 0 or tile[2]
         end
     end
+    local selected = {}
     for _,site in ipairs(data.sites) do
         local key,i=site[1],site[3]*w+site[2]+1
+        local candidate = chosen and chosen[key]
+        if candidate then
+            i = candidate[3]*w+candidate[2]+1
+            selected[i] = true
+        end
         local p=point(i)
+        if candidate then p.exit_kind=candidate[1] end
         l.landmarks[key],ctx.used[i]=p,true
         if key=='squad_spawn' or key:match('^safehouse_') then
             p.key,p.doors,p.floor=key,{i-w*2,i+w*2},{}
@@ -70,6 +79,23 @@ function Ridge.generate(data, cache_rng)
                 end
             end
             table.insert(l.safehouses,p)
+        end
+    end
+    -- 保留整条巷道，禁止普通刷怪位和事件占用。未启用的阵地独立抽取共享补给。
+    l.alley_redirect, l.alley_supplies = {}, {}
+    for _,alley in ipairs(data.alleys or {}) do
+        local center = alley[2]*w+alley[1]+1
+        local road = alley[4]*w+alley[3]+1
+        for _,index in ipairs(alley[5]) do
+            ctx.used[index], l.alley_redirect[index] = true, road
+        end
+        if not selected[center] and supply_rng then
+            local preset = supply_rng:weighted(alley_supplies)
+            if preset then
+                local box=point(center)
+                box.preset=preset
+                table.insert(l.alley_supplies, box)
+            end
         end
     end
     for _,line in ipairs(data.gates) do

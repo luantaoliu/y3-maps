@@ -73,7 +73,15 @@ def preview(pack, output):
             (x - 16, z - 12, x + 16, z + 12), radius=5, fill=color, outline="#162c29", width=2
         )
         draw.text((x, z), "T" + str(tier), "white" if tier == 4 else "#152c2a", font=font, anchor="mm")
+    dynamic = "exit_candidates" in data
+    for kind,i,j in data.get("exit_candidates", []):
+        x, z = (v / 2 + (u + 0.5 - len(data["rows"]) / 2) * CELL * scale for v, u in [(w, i), (h, j)])
+        label = {"alley":"A", "road":"R", "bank":"B", "village":"V"}[kind]
+        draw.ellipse((x-14,z-14,x+14,z+14), "#ffbd56" if kind=="alley" else "#ffe99a", "#1a2928", 2)
+        draw.text((x,z),label,"#142a26",font=font,anchor="mm")
     for key, i, j in data["sites"]:
+        if dynamic and key in EXITS:
+            continue
         if key in EXITS[-cfg["extraction_count"] :]:
             label, color = str(EXITS.index(key) + 1), "#ffc95d"
         elif key == "squad_spawn":
@@ -89,7 +97,13 @@ def preview(pack, output):
     canvas.paste(terrain, (0, 0))
     title = f"{width} x {height} m    /    {cfg['seed']}"
     ImageDraw.Draw(canvas).text((16, h + 28), title, "#f8e9cb", font=font, anchor="lm")
-    if w > 650:
+    if dynamic and w > 650:
+        draw = ImageDraw.Draw(canvas)
+        draw.text((w-16,h+18), f"Exit candidates   A  Alley    R  Road    V  Village    B  Bank    /    {cfg['extraction_count']} drawn per round",
+                  "#ffe99a", font=font, anchor="rm")
+        draw.text((w-16,h+40), "S  Spawn    +  Shelter    Red  Gate    T1-T4  Cache tiers",
+                  "#f8e9cb", font=font, anchor="rm")
+    elif w > 650:
         ImageDraw.Draw(canvas).text(
             (w - 16, h + 28),
             "S  Spawn    +  Shelter    1-4  Extraction    Red  Gate    T1-T4  Cache tiers",

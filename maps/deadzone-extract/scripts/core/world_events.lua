@@ -75,6 +75,7 @@ end
 function WorldEvents.spawn_loot_carrier(near)
     local ccfg = TacticalDepth.LOOT_CARRIER
     local point = near and City.open_point(near:get_x() + 900, near:get_y()) or point_near_squad(900)
+    if point then point = City.zombie_spawn(point:get_x(), point:get_y()) end
     local unit = point and Assets.create_unit(State.get_zombie_ai_player(), ccfg.unit_id_key, point, math.random(0, 359))
     if not unit then
         return

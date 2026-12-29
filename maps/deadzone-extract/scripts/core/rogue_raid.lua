@@ -507,7 +507,16 @@ function Raid.start(rules, anchors, place, remove)
         Equipment.start(p,capacity)
     end
     local unlocked = Progress.begin(players)
-    local plans, ordinary, unused = rules.plan(anchors, rules, unlocked)
+    -- 地图已选中的分级补给点不参与事件、密室、商人和普通箱选址。
+    local available, caches = {}, {}
+    for _, anchor in ipairs(anchors) do
+        if anchor.cache_tier ~= nil then
+            caches[#caches+1] = anchor
+        else
+            available[#available+1] = anchor
+        end
+    end
+    local plans, ordinary, unused = rules.plan(available, rules, unlocked)
     local raid = {rules=rules, objects={}, rooms={}, unlocked=unlocked, place=place, remove=remove, sites={}, deaths={}, revealed={}, merchants={}}
     State.rogue_raid = raid
     Chest.begin_round()
@@ -541,6 +550,17 @@ function Raid.start(rules, anchors, place, remove)
         end
         assert(setup[site.cfg.kind], '未知事件 ' .. tostring(site.cfg.kind))(site)
         if site.clue and site.obj then raid.objects[#raid.objects+1]=site.obj end
+    end
+    for i, anchor in ipairs(City.layout.alley_supplies or {}) do
+        reward(raid, at(anchor), anchor.preset, 'rogue/alley/' .. i)
+    end
+    for i, anchor in ipairs(caches) do
+        local tier = anchor.cache_tier
+        local preset = assert(rules.cache_presets and rules.cache_presets[tier],
+            '缺少补给箱配置 cache_presets[' .. tostring(tier) .. ']')
+        local obj = reward(raid, at(anchor), preset, 'rogue/cache/' .. i)
+        obj.hidden, obj.cache_tier = true, tier
+        obj.theme, obj.loot_zone = anchor.theme, anchor.loot_zone
     end
     for i, box in ipairs(ordinary) do
         reward(raid, at(box.anchor), box.preset, 'rogue/box/' .. i, box.bonus)

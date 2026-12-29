@@ -31,16 +31,14 @@ local State = require('scripts.core.state')
 local City = require('scripts.core.city')
 M.start()
 for _, p in Mock.sorted(State.players) do
-    if not opts.rogue or opts.map ~= 1 then
+    if opts.map ~= 1 then
         p.profile.map_extracts = { ['1'] = 9, ['2'] = 9, ['3'] = 9 }
     end
-    if not opts.rogue then p.profile.cash = 90000 end
 end
 M.chat('-map ' .. opts.map)
 M.chat('-mode ' .. opts.mode)
 if opts.rogue then
     assert(not opts.tough and not opts.chaos)
-    M.chat('-rogue')
     M.chat('-seed ' .. opts.seed)
     M.chat('-lock_loot')
 end
@@ -161,8 +159,8 @@ end
 local extracted, kills = 0, 0
 for _, p in Mock.sorted(State.players) do
     assert(p.settled, '有玩家没有结算')
-    if opts.rogue then
-        assert(p.result.rogue and p.result.cash==0)
+    if opts.mode ~= 'endless_hold' then
+        assert(State.rogue_raid and p.result.rogue and p.result.cash==0)
         if p.extracted then
             assert(p.result.points>0 and p.result.saved and p.profile.roguelike.points==p.result.points)
         else

@@ -55,7 +55,7 @@ function Expedition.route(p)
         Hud.notify(p.player, '每 5 波清场后输入 -extract_now 可全队撤离。')
         return
     end
-    Hud.notify(p.player, '距城陷 ' .. Hud.format_time(State.deadline() - State.elapsed_sec) .. '，靠近撤离点按 X 呼救。')
+    Hud.notify(p.player, State.extraction.active and ('全队已锁定 '..State.extraction.point_cfg.name) or '距城陷 ' .. Hud.format_time(State.deadline() - State.elapsed_sec) .. '，靠近撤离点按 X 呼救。')
     if State.power_switches_on < State.power_switches_req then
         for _, sw in ipairs(MapMechanics.pending_switches()) do
             report(p, sw.idx .. ' 号配电箱', sw.point, '，靠近按 F 合闸')
@@ -64,9 +64,9 @@ function Expedition.route(p)
     if State.current_map_cfg.rules.require_power_key and not State.power_unlocked then
         report(p, '守门暴君', City.landmark_point('extract_helipad'), '，击杀后解锁呼救')
     end
-    for _, id in ipairs(State.current_map_cfg.extraction_ids) do
+    for _, id in ipairs(State.open_exits()) do
         local e = Zones.EXTRACTION_POINTS[id]
-        report(p, e.name, City.landmark_point(e.point_key),
+        report(p, City.exit_name(e), City.landmark_point(e.point_key),
             ' ' .. Plan.description(e))
     end
     report(p, '通讯支点', City.landmark_point('comms_hub'), '，接入可呼叫空中支援')

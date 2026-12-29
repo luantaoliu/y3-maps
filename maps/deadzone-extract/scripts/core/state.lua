@@ -266,6 +266,13 @@ function State.ready(p)
         and not State.ended
 end
 
+-- 呼救读条完成才锁定，不改动其他对局复用的战区配置。
+function State.open_exits()
+    local ext = State.extraction
+    if ext.active and ext.point_cfg then return {ext.point_cfg.id} end
+    return State.current_map_cfg.extraction_ids
+end
+
 -- 唯一本体玩法不再使用旧版现金与仓库系统
 function State.uses_cash()
     return false

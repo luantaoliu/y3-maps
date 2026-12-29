@@ -141,9 +141,9 @@ local function places(p)
         list[#list + 1] = { icon = icon, name = name, point = point, note = note, hex = hex }
     end
     if State.game_mode_id ~= 'endless_hold' then
-        for _, id in ipairs(State.current_map_cfg.extraction_ids) do
+        for _, id in ipairs(State.open_exits()) do
             local e = MapZones.EXTRACTION_POINTS[id]
-            add('ui_extract', (e.name:gsub('撤离点 · ', ' '):gsub('（.-）', '')), City.landmark_point(e.point_key), Plan.description(e), Style.GOOD)
+            add('ui_extract', (City.exit_name(e):gsub('撤离点 · ', ' '):gsub('（.-）', '')), City.landmark_point(e.point_key), Plan.description(e), Style.GOOD)
         end
         if State.power_switches_on < State.power_switches_req then
             for _, sw in ipairs(MapMechanics.pending_switches()) do
@@ -313,6 +313,7 @@ function TacMap.refresh(p)
         end
     end
     view.hint.set(State.game_mode_id == 'endless_hold' and '每 5 波清场后可以撤离。'
+        or State.extraction.active and ('全队已锁定 '..State.extraction.point_cfg.name)
         or '距城陷 ' .. HudBridge.format_time(math.max(0, State.deadline() - State.elapsed_sec)) .. '，靠近撤离点按 X 呼救。')
 end
 

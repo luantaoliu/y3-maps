@@ -12,8 +12,8 @@ function Progress.begin(players)
     local unlocked = {}
     for _, p in ipairs(players) do
         p.rogue.run = {events=0, hidden=0, hidden_bosses=0, bosses=0, defeated={}, pending={}}
-        local saved = p.profile.roguelike
-        if saved then
+        if p.profile.roguelike then
+            local saved = Growth.view(p)
             for id, enabled in next, saved.achievements do
                 if enabled then unlocked[id] = true end
             end
